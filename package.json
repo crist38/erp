@@ -11,9 +11,13 @@
     "db:migrate": "drizzle-kit migrate",
     "crear-admin": "tsx --env-file-if-exists=.env.local scripts/crear-admin.ts",
     "importar-odoo": "tsx --env-file-if-exists=.env.local scripts/importar-odoo.ts",
-    "importar-sodival": "tsx --env-file-if-exists=.env.local scripts/importar-sodival.ts"
+    "importar-sodival": "tsx --env-file-if-exists=.env.local scripts/importar-sodival.ts",
+    "semilla-crm": "tsx --env-file-if-exists=.env.local scripts/semilla-crm.ts"
   },
   "dependencies": {
+    "@dnd-kit/core": "^6.3.1",
+    "@dnd-kit/sortable": "^10.0.0",
+    "@dnd-kit/utilities": "^3.2.2",
     "drizzle-orm": "^0.45.4",
     "lucide-react": "^1.75.0",
     "mdb-reader": "^3.2.2",

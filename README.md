@@ -38,9 +38,13 @@ Después vienen los tickets de postventa (reparación y recambio) con vista móv
    npm run importar-sodival -- ruta/a/SODIVALBD.mdb
    ```
    Trae clientes y proveedores (cruzados por RUT con lo que ya exista, sin pisar datos), las 77 líneas de producto como categorías y los productos con precio y último costo. Los productos sin ventas desde 2019 quedan inactivos (cámbialo con `--activos-desde=AÑO`, o `--activos-desde=0` para dejarlos todos activos). Los precios son de la última vez que se usó esa base (2021): revísalos. No importa los usuarios antiguos ni el historial de ventas. El archivo `.mdb` no se sube al repositorio.
-6. `npm run dev` y abre [http://localhost:3000](http://localhost:3000).
+6. Carga las etapas iniciales del CRM (se puede repetir):
+   ```bash
+   npm run semilla-crm
+   ```
+7. `npm run dev` y abre [http://localhost:3000](http://localhost:3000).
 
-Si cambias `lib/db/schema.ts`, genera la migración con `npm run db:generate` y aplícala con `npm run db:migrate`.
+Si cambias el esquema (`lib/db/schema/`), genera la migración con `npm run db:generate` y aplícala con `npm run db:migrate`.
 
 En Vercel define `DATABASE_URL` y `SESSION_SECRET` en las variables de entorno del proyecto antes del primer despliegue, y corre la migración y `crear-admin` apuntando a esa base.
 
@@ -49,7 +53,7 @@ En Vercel define `DATABASE_URL` y `SESSION_SECRET` en las variables de entorno d
 | Rol | Puede |
 | --- | --- |
 | Administración | Todo, incluida la página Usuarios |
-| Vendedor | Ver y editar clientes y proveedores; ver productos |
+| Vendedor | CRM (todas las oportunidades); ver y editar clientes y proveedores; ver productos |
 | Bodega | Ver y editar clientes, proveedores y productos |
 | Taller | Ver clientes y productos |
 | Técnico en terreno | Ver clientes y productos |
@@ -59,6 +63,8 @@ Las reglas de acceso por sección están en `lib/roles.ts` (las aplica `proxy.ts
 ## Estructura
 
 - `app/`: páginas y acciones del servidor (`app/actions`)
-- `lib/db/`: esquema y conexión a la base; migraciones en `drizzle/`
+- `app/crm/`: CRM. Tablero Kanban (`_kanban/`, arrastrar y soltar con dnd-kit) y ficha de oportunidad
+- `lib/db/`: conexión a la base y esquema por módulo en `lib/db/schema/` (`base`, `crm`, `chatter`); migraciones en `drizzle/`
+- `lib/chatter/`: historial de cambios compartido por todos los módulos
 - `lib/session.ts`, `lib/auth/`, `lib/roles.ts`: sesión, contraseñas y permisos
 - `scripts/`: `crear-admin`, `importar-odoo` e `importar-sodival`

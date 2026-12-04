@@ -1,6 +1,6 @@
 import Link from 'next/link'
-import { count, eq } from 'drizzle-orm'
-import { Users, Package, UserCog, ShoppingCart, Hammer, Warehouse, Truck, Wrench } from 'lucide-react'
+import { and, count, eq } from 'drizzle-orm'
+import { Users, Package, UserCog, ShoppingCart, Hammer, Warehouse, Truck, Wrench, KanbanSquare } from 'lucide-react'
 import { getDb, schema } from '@/lib/db'
 import { getCurrentUser } from '@/app/actions/auth'
 import { puedeAcceder } from '@/lib/roles'
@@ -9,7 +9,7 @@ export const dynamic = 'force-dynamic'
 
 // Módulos del plan. Los que aún no existen se muestran como "Próximamente".
 const PROXIMOS = [
-  { label: 'Ventas y CRM', icon: ShoppingCart, paso: 'Paso 2' },
+  { label: 'Cotizaciones y ventas', icon: ShoppingCart, paso: 'Paso 2' },
   { label: 'Fabricación', icon: Hammer, paso: 'Paso 3' },
   { label: 'Bodega', icon: Warehouse, paso: 'Paso 3' },
   { label: 'Compras', icon: Truck, paso: 'Paso 4' },
@@ -19,14 +19,17 @@ const PROXIMOS = [
 export default async function InicioPage() {
   const usuario = await getCurrentUser()
   const db = getDb()
-  const [[clientes], [proveedores], [productos], [usuarios]] = await Promise.all([
+  const [[clientes], [proveedores], [productos], [usuarios], [abiertas]] = await Promise.all([
     db.select({ n: count() }).from(schema.contactos).where(eq(schema.contactos.esCliente, true)),
     db.select({ n: count() }).from(schema.contactos).where(eq(schema.contactos.esProveedor, true)),
     db.select({ n: count() }).from(schema.productos).where(eq(schema.productos.activo, true)),
     db.select({ n: count() }).from(schema.usuarios).where(eq(schema.usuarios.activo, true)),
+    db.select({ n: count() }).from(schema.crmOportunidades)
+      .where(and(eq(schema.crmOportunidades.estado, 'abierta'), eq(schema.crmOportunidades.activo, true))),
   ])
 
   const modulos = [
+    { href: '/crm', label: 'CRM', icon: KanbanSquare, detalle: `${abiertas.n} oportunidades abiertas` },
     { href: '/contactos', label: 'Clientes y proveedores', icon: Users, detalle: `${clientes.n} clientes · ${proveedores.n} proveedores` },
     { href: '/productos', label: 'Productos e insumos', icon: Package, detalle: `${productos.n} activos` },
     { href: '/admin/usuarios', label: 'Usuarios', icon: UserCog, detalle: `${usuarios.n} activos` },

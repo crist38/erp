@@ -24,6 +24,7 @@ const TODOS: Rol[] = [...ROLES]
 // agregan aquí su regla.
 const RUTAS: { prefijo: string; roles: Rol[] }[] = [
   { prefijo: '/admin', roles: [] },
+  { prefijo: '/crm', roles: ['vendedor'] },
   { prefijo: '/contactos', roles: TODOS },
   { prefijo: '/productos', roles: TODOS },
   { prefijo: '/', roles: TODOS },
