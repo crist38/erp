@@ -4,6 +4,7 @@ import { Users, Package, UserCog, ShoppingCart, Hammer, Warehouse, Truck, Wrench
 import { getDb, schema } from '@/lib/db'
 import { getCurrentUser } from '@/app/actions/auth'
 import { puedeAcceder } from '@/lib/roles'
+import { contarBajoMinimo } from '@/app/actions/bodega'
 
 export const dynamic = 'force-dynamic'
 
@@ -11,7 +12,6 @@ export const dynamic = 'force-dynamic'
 const PROXIMOS = [
   { label: 'Cotizaciones y ventas', icon: ShoppingCart, paso: 'Paso 2' },
   { label: 'Fabricación', icon: Hammer, paso: 'Paso 3' },
-  { label: 'Bodega', icon: Warehouse, paso: 'Paso 3' },
   { label: 'Compras', icon: Truck, paso: 'Paso 4' },
   { label: 'Postventa y reparaciones', icon: Wrench, paso: 'Fase siguiente' },
 ]
@@ -28,8 +28,11 @@ export default async function InicioPage() {
       .where(and(eq(schema.crmOportunidades.estado, 'abierta'), eq(schema.crmOportunidades.activo, true))),
   ])
 
+  const bajoMinimo = usuario && puedeAcceder(usuario.rol, '/bodega') ? await contarBajoMinimo() : 0
+
   const modulos = [
     { href: '/crm', label: 'CRM', icon: KanbanSquare, detalle: `${abiertas.n} oportunidades abiertas` },
+    { href: bajoMinimo ? '/bodega?bajo=1' : '/bodega', label: 'Bodega', icon: Warehouse, detalle: bajoMinimo ? `${bajoMinimo} insumo(s) bajo el mínimo` : 'Existencias al día' },
     { href: '/contactos', label: 'Clientes y proveedores', icon: Users, detalle: `${clientes.n} clientes · ${proveedores.n} proveedores` },
     { href: '/productos', label: 'Productos e insumos', icon: Package, detalle: `${productos.n} activos` },
     { href: '/admin/usuarios', label: 'Usuarios', icon: UserCog, detalle: `${usuarios.n} activos` },
@@ -52,7 +55,7 @@ export default async function InicioPage() {
       </div>
 
       <h2 className="text-sm font-semibold text-slate-500 uppercase tracking-wide mb-3">Próximamente</h2>
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {PROXIMOS.map(({ label, icon: Icon, paso }) => (
           <div key={label} className="rounded-lg border border-dashed border-slate-300 p-4 text-slate-400">
             <Icon size={20} className="mb-2" />

@@ -60,6 +60,11 @@ export async function guardarProducto(_prev: FormState, fd: FormData): Promise<F
   const precioVenta = monto(fd.get('precioVenta'))
   const costo = monto(fd.get('costo'))
   if (precioVenta === null || costo === null) return { error: 'Precio y costo deben ser números positivos.' }
+  const stockMinimo = Number(String(fd.get('stockMinimo') ?? '').replace(',', '.') || 0)
+  if (!Number.isFinite(stockMinimo) || stockMinimo < 0) return { error: 'El stock mínimo debe ser un número positivo.' }
+  const esServicio = fd.get('esServicio') === 'on'
+  const controlaStock = fd.get('controlaStock') === 'on'
+  if (esServicio && controlaStock) return { error: 'Un servicio no se guarda en bodega: desmarque Controla stock.' }
 
   const seVende = fd.get('seVende') === 'on'
   const seCompra = fd.get('seCompra') === 'on'
@@ -78,7 +83,9 @@ export async function guardarProducto(_prev: FormState, fd: FormData): Promise<F
     codigo: String(fd.get('codigo') ?? '').trim() || null,
     nombre,
     categoriaId,
-    esServicio: fd.get('esServicio') === 'on',
+    esServicio,
+    controlaStock,
+    stockMinimo: stockMinimo.toFixed(3),
     seVende,
     seCompra,
     unidad: String(fd.get('unidad') ?? '').trim() || 'Unidad',

@@ -29,6 +29,13 @@
       "when": 1796431975462,
       "tag": "0003_cotizaciones_enlazadas",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796438543236,
+      "tag": "0004_bodega",
+      "breakpoints": true
     }
   ]
 }

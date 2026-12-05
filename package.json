@@ -12,7 +12,8 @@
     "crear-admin": "tsx --env-file-if-exists=.env.local scripts/crear-admin.ts",
     "importar-odoo": "tsx --env-file-if-exists=.env.local scripts/importar-odoo.ts",
     "importar-sodival": "tsx --env-file-if-exists=.env.local scripts/importar-sodival.ts",
-    "semilla-crm": "tsx --env-file-if-exists=.env.local scripts/semilla-crm.ts"
+    "semilla-crm": "tsx --env-file-if-exists=.env.local scripts/semilla-crm.ts",
+    "semilla-bodega": "tsx --env-file-if-exists=.env.local scripts/semilla-bodega.ts"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

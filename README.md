@@ -60,20 +60,35 @@ Necesitan las variables `ODOO_*` de `.env.example` y que Odoo esté activo.
    ```bash
    npm run semilla-crm
    ```
-7. `npm run dev` y abre [http://localhost:3000](http://localhost:3000).
+7. Carga los insumos de bodega (se puede repetir):
+   ```bash
+   npm run semilla-bodega
+   ```
+   Crea las categorías y los productos con control de stock: planchas de vidrio (formato normal 1830×2440 para cada vidrio del cotizador y jumbo 3300×2500 para incoloro), separadores por espesor y color, y escuadras. Los perfiles de PVC y aluminio se crean en **Productos** con el código del proveedor (ej. `66307VER153`) y la casilla *Controla stock*. Después haz el primer **Conteo físico** de cada bodega: queda como stock inicial.
+8. `npm run dev` y abre [http://localhost:3000](http://localhost:3000).
 
 Si cambias el esquema (`lib/db/schema/`), genera la migración con `npm run db:generate` y aplícala con `npm run db:migrate`.
 
 En Vercel define `DATABASE_URL` y `SESSION_SECRET` en las variables de entorno del proyecto antes del primer despliegue, y corre la migración y `crear-admin` apuntando a esa base.
+
+## Bodega
+
+`/bodega` muestra las existencias por bodega (Bodega principal, Taller, Despacho y Mermas; las crea la migración) y avisa los insumos en o bajo su stock mínimo. Lo que está en Mermas no cuenta como disponible.
+
+- **Entrada, Salida, Traspaso y Merma** registran movimientos de varias líneas con documento y notas. No se puede sacar más de lo que hay.
+- **Conteo físico** deja el saldo igual a lo contado; la diferencia queda como ajuste (o stock inicial la primera vez).
+- **Movimientos** es el historial, filtrable por bodega, tipo y producto.
+
+Las existencias solo cambian a través de `registrarMovimiento` y `ajustarAConteo` (`lib/bodega/stock.ts`), dentro de una transacción que bloquea el saldo. Las órdenes de fabricación y las ventas descontarán stock por ahí en las etapas siguientes; por ahora la bodega no habla con Odoo.
 
 ## Roles
 
 | Rol | Puede |
 | --- | --- |
 | Administración | Todo, incluida la página Usuarios |
-| Vendedor | CRM (todas las oportunidades); Cotizador; ver y editar clientes y proveedores; ver productos |
-| Bodega | Ver y editar clientes, proveedores y productos |
-| Taller | Cotizador (fabricación de obras, reposiciones); ver clientes y productos |
+| Vendedor | CRM (todas las oportunidades); Cotizador; ver existencias de bodega; ver y editar clientes y proveedores; ver productos |
+| Bodega | Bodega (entradas, salidas, traspasos, mermas y conteos); ver y editar clientes, proveedores y productos |
+| Taller | Cotizador (fabricación de obras, reposiciones); ver existencias de bodega; ver clientes y productos |
 | Técnico en terreno | Ver clientes y productos |
 
 La configuración de precios del Cotizador es solo de Administración. Talleres no depende del rol: entra quien tenga usuario en Odoo.
@@ -87,7 +102,8 @@ Las reglas de acceso por sección están en `lib/roles.ts` (las aplica `proxy.ts
 - `app/cotizador/`, `app/actions/cotizador/` y `lib/cotizador/`: Cotizador (cálculos, PDF, conexión con Odoo y Firebase); `lib/cotizador/sesion.ts` enlaza el usuario del ERP con el de Odoo
 - `app/talleres/` y `app/api/talleres/odoo/`: Talleres (páginas, estado del operario y puente con Odoo)
 - `lib/odoo.ts`: cliente JSON-RPC de Odoo con el usuario de API
-- `lib/db/`: conexión a la base y esquema por módulo en `lib/db/schema/` (`base`, `crm`, `chatter`); migraciones en `drizzle/`
+- `lib/db/`: conexión a la base y esquema por módulo en `lib/db/schema/` (`base`, `crm`, `chatter`, `bodega`); migraciones en `drizzle/`
 - `app/components/chatter/` y `lib/chatter/`: chatter compartido por todos los módulos (notas, actividades programadas e historial de cambios); hoy en oportunidades y contactos. `/crm/actividades` lista las actividades pendientes de cada usuario
+- `app/bodega/`, `app/actions/bodega.ts` y `lib/bodega/`: Bodega (existencias, movimientos y conteo)
 - `lib/session.ts`, `lib/auth/`, `lib/roles.ts`: sesión, contraseñas y permisos
-- `scripts/`: `crear-admin`, `importar-odoo` e `importar-sodival`
+- `scripts/`: `crear-admin`, `importar-odoo`, `importar-sodival`, `semilla-crm` y `semilla-bodega`
