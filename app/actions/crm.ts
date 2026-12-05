@@ -30,6 +30,8 @@ export interface Tarjeta {
   etiquetas: { nombre: string; color: number }[]
   // Cotizaciones enlazadas desde el cotizador
   cotizaciones: number
+  // Actividad pendiente más próxima (fecha ISO)
+  proximaActividad: { vence: string; icono: string; texto: string } | null
 }
 
 export interface EtapaTablero {
@@ -109,6 +111,20 @@ export async function obtenerTablero(filtro: { q?: string; vendedorId?: number }
       .groupBy(schema.crmCotizaciones.oportunidadId)
     : []
 
+  // Próxima actividad de cada oportunidad, para el indicador de la tarjeta
+  const proximas = ids.length
+    ? await db.select({
+      registroId: schema.actividades.registroId,
+      vence: schema.actividades.vence,
+      icono: schema.tiposActividad.icono,
+      tipo: schema.tiposActividad.nombre,
+      resumen: schema.actividades.resumen,
+    }).from(schema.actividades)
+      .innerJoin(schema.tiposActividad, eq(schema.tiposActividad.id, schema.actividades.tipoId))
+      .where(and(eq(schema.actividades.modelo, 'oportunidad'), inArray(schema.actividades.registroId, ids)))
+      .orderBy(asc(schema.actividades.vence))
+    : []
+
   const tarjetas: Tarjeta[] = filas.map((f) => ({
     id: f.id,
     titulo: f.titulo,
@@ -123,6 +139,10 @@ export async function obtenerTablero(filtro: { q?: string; vendedorId?: number }
     vendedor: f.vendedorId ? { id: f.vendedorId, nombre: f.vendedorNombre! } : null,
     etiquetas: etiquetas.filter((e) => e.oportunidadId === f.id).map(({ nombre, color }) => ({ nombre, color })),
     cotizaciones: cotizaciones.find((x) => x.oportunidadId === f.id)?.n ?? 0,
+    proximaActividad: (() => {
+      const a = proximas.find((x) => x.registroId === f.id)
+      return a ? { vence: a.vence.toISOString(), icono: a.icono, texto: a.resumen || a.tipo } : null
+    })(),
   }))
 
   return { etapas: etapas as EtapaTablero[], tarjetas }
@@ -249,7 +269,7 @@ export async function crearRapido(etapaId: number, datos: {
     tarjeta: {
       id: nueva.id, titulo: nueva.titulo, etapaId, orden: nueva.orden, estado: nueva.estado, tipo: nueva.tipo,
       cliente: nombreCliente, ingreso, prioridad: 0, tipoTrabajo: null,
-      vendedor: { id: usuario.uid, nombre: usuario.nombre }, etiquetas: [], cotizaciones: 0,
+      vendedor: { id: usuario.uid, nombre: usuario.nombre }, etiquetas: [], cotizaciones: 0, proximaActividad: null,
     },
   }
 }
@@ -345,28 +365,6 @@ export async function cotizacionesOportunidad(id: number) {
   return getDb().select().from(schema.crmCotizaciones)
     .where(eq(schema.crmCotizaciones.oportunidadId, id))
     .orderBy(desc(schema.crmCotizaciones.creadoEn))
-}
-
-/** Historial de la oportunidad, del más nuevo al más antiguo, con los cambios de cada mensaje. */
-export async function historialOportunidad(id: number) {
-  await requireRol('vendedor')
-  const db = getDb()
-  const mensajes = await db.select({
-    id: schema.mensajes.id,
-    tipo: schema.mensajes.tipo,
-    cuerpo: schema.mensajes.cuerpo,
-    creadoEn: schema.mensajes.creadoEn,
-    autor: schema.usuarios.nombre,
-  }).from(schema.mensajes)
-    .leftJoin(schema.usuarios, eq(schema.usuarios.id, schema.mensajes.autorId))
-    .where(and(eq(schema.mensajes.modelo, 'oportunidad'), eq(schema.mensajes.registroId, id)))
-    .orderBy(desc(schema.mensajes.creadoEn), desc(schema.mensajes.id))
-    .limit(200)
-  const ids = mensajes.map((m) => m.id)
-  const cambios = ids.length
-    ? await db.select().from(schema.mensajeCambios).where(inArray(schema.mensajeCambios.mensajeId, ids))
-    : []
-  return mensajes.map((m) => ({ ...m, cambios: cambios.filter((c) => c.mensajeId === m.id) }))
 }
 
 export interface FormState {

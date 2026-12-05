@@ -38,6 +38,9 @@ export default async function CrmPage({ searchParams }: {
           {soloMias && <input type="hidden" name="mias" value="1" />}
           <input name="q" defaultValue={q} placeholder="Buscar por título o cliente..." className={inputClass} />
         </form>
+        <Link href="/crm/actividades" className="px-3 py-1.5 rounded-md text-sm bg-white text-slate-600 hover:bg-slate-100 border border-slate-200 sm:ml-auto">
+          Mis actividades
+        </Link>
         <div className="flex gap-1">
           {[{ m: false, label: 'Todas' }, { m: true, label: 'Mis oportunidades' }].map(({ m, label }) => (
             <Link key={label} href={enlace(m)}

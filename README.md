@@ -65,6 +65,6 @@ Las reglas de acceso por sección están en `lib/roles.ts` (las aplica `proxy.ts
 - `app/`: páginas y acciones del servidor (`app/actions`)
 - `app/crm/`: CRM. Tablero Kanban (`_kanban/`, arrastrar y soltar con dnd-kit) y ficha de oportunidad
 - `lib/db/`: conexión a la base y esquema por módulo en `lib/db/schema/` (`base`, `crm`, `chatter`); migraciones en `drizzle/`
-- `lib/chatter/`: historial de cambios compartido por todos los módulos
+- `app/components/chatter/` y `lib/chatter/`: chatter compartido por todos los módulos (notas, actividades programadas e historial de cambios); hoy en oportunidades y contactos. `/crm/actividades` lista las actividades pendientes de cada usuario
 - `lib/session.ts`, `lib/auth/`, `lib/roles.ts`: sesión, contraseñas y permisos
 - `scripts/`: `crear-admin`, `importar-odoo` e `importar-sodival`

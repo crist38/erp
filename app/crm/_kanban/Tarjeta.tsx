@@ -8,6 +8,8 @@ import { FileText, MoreVertical, Star, Trophy } from 'lucide-react'
 import type { Tarjeta as TarjetaDatos } from '@/app/actions/crm'
 import { clp } from '@/lib/formato'
 import { COLORES_ETIQUETA, TIPO_TRABAJO_LABELS } from '@/lib/crm/etiquetas'
+import { CLASES_VENCIMIENTO, estadoVencimiento, textoVencimiento } from '@/lib/chatter/fechas'
+import { IconoActividad } from '@/app/components/chatter/IconoActividad'
 
 function iniciales(nombre: string) {
   return nombre.split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]!.toUpperCase()).join('')
@@ -90,6 +92,12 @@ export function TarjetaContenido({ t, acciones, arrastrando }: {
           ))}
         </div>
         <div className="flex items-center gap-2">
+          {t.proximaActividad && (
+            <span title={`${t.proximaActividad.texto} · ${textoVencimiento(t.proximaActividad.vence)}`}
+              className={CLASES_VENCIMIENTO[estadoVencimiento(t.proximaActividad.vence)]}>
+              <IconoActividad icono={t.proximaActividad.icono} size={14} />
+            </span>
+          )}
           {t.cotizaciones > 0 && (
             <span title={`${t.cotizaciones} cotización(es) en el cotizador`} className="inline-flex items-center gap-0.5 text-xs text-slate-500">
               <FileText size={13} />{t.cotizaciones}
