@@ -6,6 +6,10 @@ import { ChatterRegistro } from '@/app/components/chatter/ChatterRegistro'
 import { ESTADO_VENTA_CLASES, ESTADO_VENTA_LABELS, TIPO_VENTA_LABELS } from '@/lib/ventas/estados'
 import { clp } from '@/lib/formato'
 import { AccionesVenta, Abonos, Factura, SubirAdjunto } from './AccionesVenta'
+import { ListadoMontaje } from './Fabricacion'
+import { ofsDeVenta } from '@/app/actions/fabricacion'
+import { ESTADO_OF_CLASES, ESTADO_OF_LABELS, partesDescripcion } from '@/lib/fabricacion/estados'
+import { modoFabricacion } from '@/lib/ventas/modo'
 
 export const dynamic = 'force-dynamic'
 
@@ -23,6 +27,9 @@ export default async function VentaPage({ params }: { params: Promise<{ id: stri
   const abonado = abonos.reduce((s, a) => s + Number(a.monto), 0)
   const editable = venta.estado === 'borrador' || venta.estado === 'enviada'
   const editor = EDITOR[venta.tipo]
+  const ofs = await ofsDeVenta(venta.id)
+  const esVentanas = venta.tipo === 'ventanas_pvc' || venta.tipo === 'ventanas_aluminio'
+  const puedeListado = esVentanas && modoFabricacion() === 'propio' && (venta.estado === 'confirmada' || venta.estado === 'en_fabricacion')
 
   return (
     <main className="max-w-6xl mx-auto p-4 sm:p-6">
@@ -99,6 +106,26 @@ export default async function VentaPage({ params }: { params: Promise<{ id: stri
               </tfoot>
             </table>
           </section>
+
+          {(ofs.length > 0 || puedeListado) && (
+            <section className="bg-white rounded-lg shadow-sm p-4">
+              <h2 className="text-sm font-semibold text-slate-600 mb-2">Fabricación</h2>
+              {ofs.length ? (
+                <ul className="divide-y divide-slate-100 text-sm">
+                  {ofs.map((o) => (
+                    <li key={o.id} className="py-1.5 flex items-center justify-between gap-3">
+                      <span>
+                        <Link href={`/fabricacion/${o.id}`} className="text-marca hover:underline">{o.numero}</Link>
+                        <span className="text-slate-600 ml-2">{partesDescripcion(o.descripcion).titulo}</span>
+                      </span>
+                      <span className={`px-2 py-0.5 rounded text-xs whitespace-nowrap ${ESTADO_OF_CLASES[o.estado]}`}>{ESTADO_OF_LABELS[o.estado]}</span>
+                    </li>
+                  ))}
+                </ul>
+              ) : <p className="text-sm text-slate-400">Sin órdenes de fabricación.</p>}
+              {puedeListado && <ListadoMontaje ventaId={venta.id} yaEnviada={ofs.length > 0} />}
+            </section>
+          )}
 
           <Abonos ventaId={venta.id} total={Number(venta.total)} abonado={abonado}
             abonos={abonos.map((a) => ({ id: a.id, fecha: a.fecha, monto: Number(a.monto), medio: a.medio }))} />

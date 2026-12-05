@@ -7,7 +7,7 @@ import { useApp } from '@/app/talleres/_components/Contexto'
 import OfflineBanner from '@/app/talleres/_components/OfflineBanner'
 
 export default function LoginPage() {
-  const { login, selectedOperator, isRestoring, isAuthLoading, authError, showToast } = useApp()
+  const { sistema, login, selectedOperator, isRestoring, isAuthLoading, authError, showToast } = useApp()
   const router = useRouter()
 
   const [user, setUser] = useState('')
@@ -22,7 +22,7 @@ export default function LoginPage() {
     return (
       <div className="loading-center" style={{ minHeight: '100vh' }}>
         <div className="spinner" />
-        <span>Conectando con Odoo...</span>
+        <span>Conectando con {sistema}...</span>
       </div>
     )
   }
@@ -52,7 +52,7 @@ export default function LoginPage() {
               onError={(e) => { e.currentTarget.style.display = 'none' }}
             />
             <h1>Talleres Prowindows</h1>
-            <p>Ingresa con tu usuario de Odoo</p>
+            <p>Ingresa con tu usuario {sistema === 'Odoo' ? 'de Odoo' : 'del ERP'}</p>
           </div>
 
           <form onSubmit={handleSubmit} className="login-form">
@@ -61,7 +61,7 @@ export default function LoginPage() {
             )}
 
             <div>
-              <label className="input-label" htmlFor="login-user">Usuario / Correo Odoo</label>
+              <label className="input-label" htmlFor="login-user">{sistema === 'Odoo' ? 'Usuario / Correo Odoo' : 'Correo'}</label>
               <input
                 id="login-user"
                 className="login-input"

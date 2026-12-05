@@ -17,6 +17,7 @@ const ROLES: Record<Modelo, Rol[]> = {
   oportunidad: ['vendedor'],
   contacto: ['vendedor', 'bodega'],
   venta: ['vendedor'],
+  orden_fabricacion: ['vendedor', 'taller', 'bodega'],
 }
 
 // Página donde se ve cada registro, para refrescarla después de un cambio
@@ -24,6 +25,7 @@ const RUTAS: Record<Modelo, (id: number) => string> = {
   oportunidad: (id) => `/crm/${id}`,
   contacto: (id) => `/contactos/${id}`,
   venta: (id) => `/ventas/${id}`,
+  orden_fabricacion: (id) => `/fabricacion/${id}`,
 }
 
 function modeloValido(m: string): m is Modelo {
@@ -232,18 +234,21 @@ export async function misActividades(filtro: FiltroMisActividades) {
   const idsOp = filas.filter((f) => f.modelo === 'oportunidad').map((f) => f.registroId)
   const idsCo = filas.filter((f) => f.modelo === 'contacto').map((f) => f.registroId)
   const idsVe = filas.filter((f) => f.modelo === 'venta').map((f) => f.registroId)
-  const [ops, cos, ves] = await Promise.all([
+  const idsOf = filas.filter((f) => f.modelo === 'orden_fabricacion').map((f) => f.registroId)
+  const [ops, cos, ves, ofs] = await Promise.all([
     idsOp.length ? db.select({ id: schema.crmOportunidades.id, titulo: schema.crmOportunidades.titulo })
       .from(schema.crmOportunidades).where(inArray(schema.crmOportunidades.id, idsOp)) : [],
     idsCo.length ? db.select({ id: schema.contactos.id, titulo: schema.contactos.nombre })
       .from(schema.contactos).where(inArray(schema.contactos.id, idsCo)) : [],
     idsVe.length ? db.select({ id: schema.ventas.id, titulo: schema.ventas.numero })
       .from(schema.ventas).where(inArray(schema.ventas.id, idsVe)) : [],
+    idsOf.length ? db.select({ id: schema.ordenesFabricacion.id, titulo: schema.ordenesFabricacion.numero })
+      .from(schema.ordenesFabricacion).where(inArray(schema.ordenesFabricacion.id, idsOf)) : [],
   ])
 
   return filas.map((f) => ({
     ...f,
-    titulo: ({ oportunidad: ops, contacto: cos, venta: ves }[f.modelo]).find((r) => r.id === f.registroId)?.titulo ?? `#${f.registroId}`,
+    titulo: ({ oportunidad: ops, contacto: cos, venta: ves, orden_fabricacion: ofs }[f.modelo]).find((r) => r.id === f.registroId)?.titulo ?? `#${f.registroId}`,
     href: RUTAS[f.modelo](f.registroId),
   }))
 }

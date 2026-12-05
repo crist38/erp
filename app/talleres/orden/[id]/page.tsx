@@ -233,10 +233,9 @@ function WorkorderDetail() {
               <div key={c.id} className="scrap-row">
                 <span className="scrap-product-name">
                   {c.product_id?.[1]}
-                  <span className="text-muted text-sm"> ({c.product_uom?.[1]})</span>
                 </span>
-                <span style={{ fontWeight: 700, color: 'var(--text-primary)' }}>
-                  {c.product_uom_qty} uds.
+                <span style={{ fontWeight: 700, color: 'var(--text-primary)', whiteSpace: 'nowrap' }}>
+                  {Number(c.product_uom_qty).toLocaleString('es-CL', { maximumFractionDigits: 3 })} {c.product_uom?.[1] || 'uds.'}
                 </span>
               </div>
             ))}

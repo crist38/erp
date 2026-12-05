@@ -31,6 +31,9 @@ const RUTAS: { prefijo: string; roles: Rol[] }[] = [
   { prefijo: '/cotizador', roles: ['vendedor', 'taller'] },
   // Talleres no exige sesión del ERP (ver proxy.ts); el enlace del menú es para estos roles
   { prefijo: '/talleres', roles: ['taller'] },
+  // Talleres y operarios es de Administración
+  { prefijo: '/fabricacion/talleres', roles: [] },
+  { prefijo: '/fabricacion', roles: ['taller', 'bodega', 'vendedor'] },
   { prefijo: '/bodega/movimiento', roles: ['bodega'] },
   { prefijo: '/bodega/conteo', roles: ['bodega'] },
   { prefijo: '/bodega', roles: ['bodega', 'taller', 'vendedor'] },

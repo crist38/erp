@@ -7,7 +7,7 @@ import { pgTable, pgEnum, serial, integer, text, boolean, timestamp, index } fro
 import { usuarios } from './base'
 
 // Crece con cada módulo: venta, orden_fabricacion, ticket...
-export const modeloEnum = pgEnum('modelo', ['oportunidad', 'contacto', 'venta'])
+export const modeloEnum = pgEnum('modelo', ['oportunidad', 'contacto', 'venta', 'orden_fabricacion'])
 
 export const tiposActividad = pgTable('tipos_actividad', {
   id: serial('id').primaryKey(),

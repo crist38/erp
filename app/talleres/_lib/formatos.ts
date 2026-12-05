@@ -86,7 +86,7 @@ export function getWorkorderDisplayTitle(wo: any): string {
   if (woName && !woName.toLowerCase().includes('generico')) {
     return formatOrderProductName(woName)
   }
-  if (prodName && !prodName.startsWith('WH/MO/')) {
+  if (prodName && !prodName.startsWith('WH/MO/') && !prodName.startsWith('OF/')) {
     return formatOrderProductName(prodName)
   }
 
@@ -104,7 +104,7 @@ export function getWorkorderCode(wo: any): string {
   const woName = typeof wo.name === 'string' ? wo.name : ''
 
   let moCode = ''
-  if (prodName && prodName.startsWith('WH/MO/')) {
+  if (prodName && (prodName.startsWith('WH/MO/') || prodName.startsWith('OF/'))) {
     moCode = prodName
   } else if (woName && !woName.includes('|')) {
     moCode = woName

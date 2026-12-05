@@ -5,8 +5,14 @@
 // reenvía a ODOO_URL, así no hay problemas de CORS y la cookie de Odoo queda en el ERP.
 //
 // Solo se dejan pasar las rutas JSON-RPC que usa Talleres.
+//
+// Con MODO_FABRICACION=propio no se llama a Odoo: las mismas rutas se responden con las órdenes
+// del ERP (lib/fabricacion/talleresOdoo.ts) y el operario entra con su usuario del ERP.
 
 import { NextResponse, type NextRequest } from 'next/server'
+import { modoFabricacion } from '@/lib/ventas/modo'
+import { createSessionToken, SESSION_COOKIE, SESSION_MAX_AGE, verifySessionToken } from '@/lib/session'
+import { autenticarOperario, ErrorRpc, infoSesion, llamar, sesionExpirada } from '@/lib/fabricacion/talleresOdoo'
 
 const PERMITIDAS = new Set([
   'web/session/authenticate',
@@ -20,6 +26,7 @@ const COOKIE = 'talleres_odoo_session'
 const RUTA_COOKIE = '/api/talleres/odoo'
 
 export async function POST(req: NextRequest, ctx: { params: Promise<{ ruta: string[] }> }) {
+  if (modoFabricacion() === 'propio') return responderConErp(req, (await ctx.params).ruta.join('/'))
   const base = process.env.ODOO_URL?.replace(/\/$/, '')
   if (!base) {
     return NextResponse.json({ error: { message: 'Odoo no está configurado en el ERP (falta ODOO_URL).' } }, { status: 503 })
@@ -77,4 +84,56 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ ruta: stri
   }
   if (ruta === 'web/session/destroy') salida.cookies.delete({ name: COOKIE, path: RUTA_COOKIE })
   return salida
+}
+
+// ---------- MODO_FABRICACION=propio ----------
+
+const COOKIE_ERP = 'talleres_erp_session'
+
+function rpcError(id: unknown, e: unknown) {
+  const err = e instanceof ErrorRpc ? e : null
+  if (!err) console.error('[talleres] Error en el ERP:', e)
+  const message = err ? err.message : 'Error interno del ERP.'
+  return NextResponse.json({ jsonrpc: '2.0', id, error: { code: 200, message, data: { name: err?.nombre ?? 'Exception', message } } })
+}
+
+async function responderConErp(req: NextRequest, ruta: string) {
+  if (!PERMITIDAS.has(ruta)) return NextResponse.json({ error: { message: 'Ruta no permitida.' } }, { status: 404 })
+  let cuerpo: { id?: unknown; params?: Record<string, unknown> }
+  try {
+    cuerpo = await req.json()
+  } catch {
+    return NextResponse.json({ error: { message: 'El cuerpo no es JSON.' } }, { status: 400 })
+  }
+  const id = cuerpo.id ?? null
+  const params = cuerpo.params ?? {}
+  const ok = (result: unknown) => NextResponse.json({ jsonrpc: '2.0', id, result })
+  try {
+    if (ruta === 'web/session/authenticate') {
+      const sesion = await autenticarOperario(String(params.login ?? ''), String(params.password ?? ''))
+      const token = await createSessionToken(sesion)
+      if (!token) throw new ErrorRpc('El servidor no está configurado correctamente (SESSION_SECRET).')
+      const res = ok(infoSesion(sesion))
+      res.cookies.set(COOKIE_ERP, token, {
+        httpOnly: true, sameSite: 'lax', path: RUTA_COOKIE, secure: process.env.NODE_ENV === 'production', maxAge: SESSION_MAX_AGE,
+      })
+      return res
+    }
+    if (ruta === 'web/session/destroy') {
+      const res = ok(true)
+      res.cookies.delete({ name: COOKIE_ERP, path: RUTA_COOKIE })
+      return res
+    }
+    // Sesión propia de Talleres o, si el operario ya entró al ERP en este equipo, la del ERP
+    let sesion = await verifySessionToken(req.cookies.get(COOKIE_ERP)?.value)
+    if (!sesion) {
+      const erp = await verifySessionToken(req.cookies.get(SESSION_COOKIE)?.value)
+      if (erp && (erp.rol === 'taller' || erp.rol === 'administracion')) sesion = erp
+    }
+    if (!sesion) throw sesionExpirada()
+    if (ruta === 'web/session/get_session_info') return ok(infoSesion(sesion))
+    return ok(await llamar(sesion, params as Parameters<typeof llamar>[1]))
+  } catch (e) {
+    return rpcError(id, e)
+  }
 }

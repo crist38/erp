@@ -7,7 +7,7 @@ import { eq } from 'drizzle-orm'
 import { getDb, schema } from '@/lib/db'
 import { requireRol } from '@/app/actions/auth'
 import { getUsuarioCotizador } from '@/lib/cotizador/sesion'
-import { ventasPropias } from '@/lib/ventas/modo'
+import { modoFabricacion, ventasPropias } from '@/lib/ventas/modo'
 import type { Abono } from '@/lib/cotizador/abonos'
 
 const CLAVE_CONFIG = 'cotizador.termopaneles'
@@ -15,6 +15,11 @@ const CLAVE_CONFIG = 'cotizador.termopaneles'
 /** Dónde guarda el cotizador: 'propio' (tabla ventas del ERP) u 'odoo'. */
 export async function modoVentasCotizador(): Promise<'propio' | 'odoo'> {
   return ventasPropias() ? 'propio' : 'odoo'
+}
+
+/** Dónde se crean las órdenes de fabricación de las ventas del ERP. */
+export async function modoFabricacionCotizador(): Promise<'propio' | 'odoo'> {
+  return ventasPropias() && modoFabricacion() === 'propio' ? 'propio' : 'odoo'
 }
 
 /** Abonos de una venta propia. null si las ventas siguen en Odoo (los abonos van a Firebase). */

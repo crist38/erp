@@ -6,12 +6,12 @@ import { getCurrentUser } from '@/app/actions/auth'
 import { puedeAcceder } from '@/lib/roles'
 import { contarBajoMinimo } from '@/app/actions/bodega'
 import { contarVentasAbiertas } from '@/app/actions/ventas/ventas'
+import { contarOtsAbiertas } from '@/app/actions/fabricacion'
 
 export const dynamic = 'force-dynamic'
 
 // Módulos del plan. Los que aún no existen se muestran como "Próximamente".
 const PROXIMOS = [
-  { label: 'Fabricación', icon: Hammer, paso: 'Paso 3' },
   { label: 'Compras', icon: Truck, paso: 'Paso 4' },
   { label: 'Postventa y reparaciones', icon: Wrench, paso: 'Fase siguiente' },
 ]
@@ -29,11 +29,13 @@ export default async function InicioPage() {
   ])
 
   const ventasAbiertas = usuario && puedeAcceder(usuario.rol, '/ventas') ? await contarVentasAbiertas() : 0
+  const otsAbiertas = usuario && puedeAcceder(usuario.rol, '/fabricacion') ? await contarOtsAbiertas() : 0
   const bajoMinimo = usuario && puedeAcceder(usuario.rol, '/bodega') ? await contarBajoMinimo() : 0
 
   const modulos = [
     { href: '/crm', label: 'CRM', icon: KanbanSquare, detalle: `${abiertas.n} oportunidades abiertas` },
     { href: '/ventas?estado=abiertas', label: 'Ventas', icon: ShoppingCart, detalle: `${ventasAbiertas} por entregar` },
+    { href: '/fabricacion/tablero', label: 'Fabricación', icon: Hammer, detalle: `${otsAbiertas} trabajo(s) listos en talleres` },
     { href: bajoMinimo ? '/bodega?bajo=1' : '/bodega', label: 'Bodega', icon: Warehouse, detalle: bajoMinimo ? `${bajoMinimo} insumo(s) bajo el mínimo` : 'Existencias al día' },
     { href: '/contactos', label: 'Clientes y proveedores', icon: Users, detalle: `${clientes.n} clientes · ${proveedores.n} proveedores` },
     { href: '/productos', label: 'Productos e insumos', icon: Package, detalle: `${productos.n} activos` },

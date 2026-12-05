@@ -86,24 +86,36 @@ Las existencias solo cambian a través de `registrarMovimiento` y `ajustarAConte
 Con `MODO_VENTAS=propio` las cotizaciones y ventas viven en la base del ERP (Paso 3, etapa 2) y no en Odoo:
 
 - El **Cotizador** guarda y edita en la tabla `ventas` (número S10001 en adelante, para no confundirse con las ventas de Odoo). Los clientes se buscan y crean en los contactos del ERP. Los abonos y la configuración de precios quedan en Postgres; la configuración se lee de Firebase solo hasta guardarla una vez desde Configuración.
-- Al **confirmar**, la venta queda confirmada en el ERP. Mientras `MODO_FABRICACION=odoo`, las órdenes de fabricación se siguen creando en Odoo con el número de la venta como origen; si Odoo no está, se avisa y la venta queda confirmada igual.
+- Al **confirmar**, la venta queda confirmada en el ERP. Con `MODO_FABRICACION=propio` se crean sus órdenes de fabricación en el ERP (ver Fabricación). Con `MODO_FABRICACION=odoo`, las órdenes de fabricación se siguen creando en Odoo con el número de la venta como origen; si Odoo no está, se avisa y la venta queda confirmada igual.
 - `/ventas` lista las ventas con su saldo. La ficha muestra líneas, totales, abonos, adjuntos, historial y el folio de la **factura del SII** (se emite en el portal del SII y aquí solo se anota). Estados: cotización, enviada, confirmada, en fabricación, lista para entrega, entregada y cancelada.
 - **Ventanas desde WinPerfil** (`/ventas/winperfil`): se sube el presupuesto PDF y el ERP lee las ventanas, medidas, vidrios, precios y totales, propone el cliente y si es PVC o aluminio, y crea la cotización con el PDF adjunto. Estas ventas aparecen en Fabricación de obras del Cotizador para cargar las medidas de los termopaneles.
 - Las ventas hechas desde una oportunidad del CRM quedan enlazadas a ella (botones de Cotizaciones y *Ventanas (WinPerfil)*).
 
 Los reportes y las reposiciones del Cotizador siguen leyendo Odoo hasta la etapa 5.
 
+## Fabricación
+
+Con `MODO_FABRICACION=propio` (y `MODO_VENTAS=propio`) las órdenes viven en el ERP (Paso 3, etapa 3):
+
+- Una **orden de fabricación** (OF/00001...) por producto, con una **orden de trabajo** por taller, en secuencia: al terminar una, la siguiente queda lista. Cuando todas las órdenes de una venta terminan, la venta pasa a *Lista para entrega*.
+  - Termopanel: Taller Corte Vidrio → Taller Termopaneles (mismos textos que las órdenes de Odoo). Monolítico: Taller Corte Vidrio.
+  - Ventana PVC: Taller Corte Perfiles PVC → Taller Corte Armado PVC → Taller Corte Armado Final PVC. Ventana de aluminio: Taller Aluminio (un solo paso).
+- Se crean al **confirmar** una venta del Cotizador, al **enviar a fabricación** una obra (Fabricación de obras) o, en las ventas de ventanas, al subir el **Listado de montaje** de WinPerfil en la ficha de la venta: el ERP lee cada ventana (serie, color, medida, perfiles con largo y ángulos de corte, accesorios, termopaneles y horas de fabricación), lo muestra y crea una OF por ventana y una por cada termopanel.
+- Cada OF guarda sus **componentes** (vidrio en m², separador, escuadras, perfiles y accesorios), enlazados al producto de bodega cuando el código existe. Se descontarán del stock en la etapa 4.
+- `/fabricacion`: órdenes con su avance, tablero por taller y, para Administración, los talleres y qué talleres ve cada operario.
+- **Talleres** (`/talleres`) trabaja sobre estas órdenes sin cambios en la app: `/api/talleres/odoo` responde las mismas llamadas que Odoo con los datos del ERP. Cada operario entra con su correo y contraseña del ERP (rol Taller); si ya entró al ERP en ese equipo, entra directo. Iniciar, pausar y terminar queda a su nombre con los tiempos, y las mermas que informa quedan en la orden.
+
 ## Roles
 
 | Rol | Puede |
 | --- | --- |
 | Administración | Todo, incluida la página Usuarios |
-| Vendedor | CRM (todas las oportunidades); Ventas; Cotizador; ver existencias de bodega; ver y editar clientes y proveedores; ver productos |
-| Bodega | Bodega (entradas, salidas, traspasos, mermas y conteos); ver y editar clientes, proveedores y productos |
-| Taller | Cotizador (fabricación de obras, reposiciones); ver existencias de bodega; ver clientes y productos |
+| Vendedor | CRM (todas las oportunidades); Ventas (y enviar ventanas a fabricación con el Listado de montaje); ver Fabricación; Cotizador; ver existencias de bodega; ver y editar clientes y proveedores; ver productos |
+| Bodega | Bodega (entradas, salidas, traspasos, mermas y conteos); ver Fabricación; ver y editar clientes, proveedores y productos |
+| Taller | Talleres; Fabricación (ver órdenes, iniciar y terminar trabajos); Cotizador (fabricación de obras, reposiciones); ver existencias de bodega; ver clientes y productos |
 | Técnico en terreno | Ver clientes y productos |
 
-La configuración de precios del Cotizador es solo de Administración. Talleres no depende del rol: entra quien tenga usuario en Odoo.
+La configuración de precios del Cotizador es solo de Administración. Talleres: con `MODO_FABRICACION=odoo` entra quien tenga usuario en Odoo; con `propio`, los usuarios del ERP con rol Taller o Administración.
 
 Las reglas de acceso por sección están en `lib/roles.ts` (las aplica `proxy.ts`) y cada acción del servidor revisa el rol con `requireRol`. Desactivar a un usuario corta su acceso de inmediato.
 
@@ -114,9 +126,10 @@ Las reglas de acceso por sección están en `lib/roles.ts` (las aplica `proxy.ts
 - `app/cotizador/`, `app/actions/cotizador/` y `lib/cotizador/`: Cotizador (cálculos, PDF, conexión con Odoo y Firebase); `lib/cotizador/sesion.ts` enlaza el usuario del ERP con el de Odoo
 - `app/talleres/` y `app/api/talleres/odoo/`: Talleres (páginas, estado del operario y puente con Odoo)
 - `lib/odoo.ts`: cliente JSON-RPC de Odoo con el usuario de API
-- `lib/db/`: conexión a la base y esquema por módulo en `lib/db/schema/` (`base`, `crm`, `chatter`, `bodega`, `ventas`); migraciones en `drizzle/`
+- `lib/db/`: conexión a la base y esquema por módulo en `lib/db/schema/` (`base`, `crm`, `chatter`, `bodega`, `ventas`, `fabricacion`); migraciones en `drizzle/`
 - `app/components/chatter/` y `lib/chatter/`: chatter compartido por todos los módulos (notas, actividades programadas e historial de cambios); hoy en oportunidades y contactos. `/crm/actividades` lista las actividades pendientes de cada usuario
 - `app/ventas/`, `app/actions/ventas/` y `lib/ventas/`: Ventas propias (`servicio.ts` imita a `sale.order` para el Cotizador; `winperfil.ts` lee el presupuesto PDF; `modo.ts` es el interruptor MODO_VENTAS)
+- `app/fabricacion/`, `app/actions/fabricacion.ts` y `lib/fabricacion/`: Fabricación propia (`servicio.ts` arma y avanza las órdenes; `listado.ts` lee el Listado de montaje; `talleresOdoo.ts` responde a Talleres como Odoo)
 - `app/bodega/`, `app/actions/bodega.ts` y `lib/bodega/`: Bodega (existencias, movimientos y conteo)
 - `lib/session.ts`, `lib/auth/`, `lib/roles.ts`: sesión, contraseñas y permisos
 - `scripts/`: `crear-admin`, `importar-odoo`, `importar-sodival`, `semilla-crm` y `semilla-bodega`

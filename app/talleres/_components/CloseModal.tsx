@@ -67,7 +67,7 @@ export default function CloseModal({ workorder, onCancel, onSuccess }: { workord
 
       if (result?._productionError) {
         showToast(
-          `⚠️ Orden cerrada, pero no se pudo liberar al siguiente taller automáticamente: ${result._productionError}. Avisa a tu supervisor para validarla en Odoo.`,
+          `⚠️ Orden cerrada, pero no se pudo liberar al siguiente taller automáticamente: ${result._productionError}. Avisa a tu supervisor.`,
           'error'
         )
       } else if (result?._productionValidated) {

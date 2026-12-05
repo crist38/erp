@@ -24,7 +24,7 @@ function getIcon(name = '') {
 }
 
 function WorkcenterSelect() {
-  const { selectedOperator, selectWorkcenter, setWorkcenters, showToast } = useApp()
+  const { sistema, selectedOperator, selectWorkcenter, setWorkcenters, showToast } = useApp()
   const router = useRouter()
   const [workcenters, setWcList] = useState<Workcenter[]>([])
   const [loading, setLoading] = useState(true)
@@ -55,7 +55,8 @@ function WorkcenterSelect() {
     router.push('/talleres/ordenes')
   }
 
-  const availableWorkcenters = sortPVCWorkcenters(filterWorkcentersForOperator(workcenters, selectedOperator))
+  // En el ERP los talleres de cada operario se asignan en Fabricación > Talleres y operarios
+  const availableWorkcenters = sortPVCWorkcenters(sistema === 'Odoo' ? filterWorkcentersForOperator(workcenters, selectedOperator) : workcenters)
 
   return (
     <>

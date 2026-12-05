@@ -13,6 +13,7 @@ import { avisarVentaCrm } from '@/lib/ventas/crm';
 import { odoo } from '@/lib/odoo';
 import { odooPurchases } from '@/lib/cotizador/odoo-purchases';
 import { calcularInsumosCompra } from '@/lib/cotizador/calculos/termopanel';
+import { crearOrdenes, planMonolitico, planTermopanel } from '@/lib/fabricacion/servicio';
 
 async function _crearComprasTermopanel(items: any[], originName: string, userId?: number) {
   try {
@@ -110,7 +111,20 @@ async function fabricarVentaPropia(
   clientName: string,
   session: SesionCotizador
 ): Promise<string | undefined> {
-  if (modoFabricacion() === 'propio') return undefined; // Etapa 3: las órdenes se crean en el ERP
+  if (modoFabricacion() === 'propio') {
+    // Órdenes de fabricación propias del ERP (una OF por ítem, con sus OTs por taller)
+    try {
+      const planes = rawItems.map((item, i) => tipo === 'monolitico'
+        ? planMonolitico(item, clientName, i)
+        : planTermopanel(item, clientName, i));
+      await crearOrdenes({ planes, ventaId: venta.id, cliente: clientName || null, usuarioId: session.usuarioId });
+      await propias.cambiarEstado(venta.id, 'en_fabricacion', session.usuarioId, ['confirmada']).catch(() => undefined);
+      return undefined;
+    } catch (err: any) {
+      console.error('Error al crear las órdenes de fabricación del ERP:', err);
+      return `La venta quedó confirmada, pero no se pudieron crear las órdenes de fabricación: ${err?.message || err}`;
+    }
+  }
   if (!odooConfigurado() || !session.uid) return AVISO_SIN_ODOO;
   const productId = parseInt(
     (tipo === 'monolitico' ? process.env.ODOO_MONOLITIC_PRODUCT_ID : undefined) || process.env.ODOO_DEFAULT_PRODUCT_ID || '17983'

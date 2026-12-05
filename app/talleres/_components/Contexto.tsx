@@ -75,6 +75,8 @@ function reducer(state: Estado, action: Accion): Estado {
 }
 
 interface ContextoTalleres extends Estado {
+  /** Dónde viven las órdenes: 'Odoo' o 'el ERP' (MODO_FABRICACION=propio) */
+  sistema: string
   login: (user: string, password: string) => Promise<Operador | null>
   logout: () => void
   selectWorkcenter: (wc: Workcenter) => void
@@ -85,7 +87,7 @@ interface ContextoTalleres extends Estado {
 
 const AppContext = createContext<ContextoTalleres | null>(null)
 
-export function AppProvider({ children }: { children: React.ReactNode }) {
+export function AppProvider({ children, sistema = 'Odoo' }: { children: React.ReactNode; sistema?: string }) {
   const [state, dispatch] = useReducer(reducer, initialState)
   const inactivityTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
@@ -128,7 +130,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const onExpired = () => {
       dispatch({ type: 'AUTH_LOGOUT' })
-      showToast('🔒 La sesión de Odoo expiró. Ingresa nuevamente.', 'info')
+      showToast('🔒 La sesión expiró. Ingresa nuevamente.', 'info')
     }
     window.addEventListener(SESSION_EXPIRED_EVENT, onExpired)
     return () => window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired)
@@ -170,7 +172,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [state.selectedOperator, logout, showToast])
 
   return (
-    <AppContext.Provider value={{ ...state, login, logout, selectWorkcenter, setWorkcenters, clearWorkcenter, showToast }}>
+    <AppContext.Provider value={{ ...state, sistema, login, logout, selectWorkcenter, setWorkcenters, clearWorkcenter, showToast }}>
       {children}
     </AppContext.Provider>
   )

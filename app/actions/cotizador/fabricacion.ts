@@ -9,6 +9,7 @@ import type { TipoVenta } from '@/lib/db/schema';
 import { modoFabricacion, ventasPropias } from '@/lib/ventas/modo';
 import * as propias from '@/lib/ventas/servicio';
 import { registrarMensaje } from '@/lib/chatter/seguimiento';
+import { crearOrdenes, planTermopanel } from '@/lib/fabricacion/servicio';
 import { EnvioFabricacion, FiguraFabricacion, MedidaFabricacion, MedidasGuardadas, describirFigura, describirExtras } from '@/lib/cotizador/types/fabricacion';
 
 // Etiquetas de Odoo de las cotizaciones de obra completa (ventanas + termopaneles)
@@ -351,10 +352,7 @@ export async function enviarAFabricacion(
     let guardado: { adjuntoId: number | null; medidas: MedidasGuardadas | null };
     if (ventasPropias()) {
       if (!propia) return { exito: false, error: ERROR_NO_OBRA };
-      if (modoFabricacion() === 'propio') {
-        return { exito: false, error: 'Las órdenes de fabricación propias llegan en la etapa 3; mientras tanto use MODO_FABRICACION=odoo.' };
-      }
-      if (!odooConfigurado()) return { exito: false, error: 'Odoo no está disponible para crear las órdenes de fabricación.' };
+      if (modoFabricacion() !== 'propio' && !odooConfigurado()) return { exito: false, error: 'Odoo no está disponible para crear las órdenes de fabricación.' };
       const d = await propias.detalleVenta(orderId);
       if (!d) return { exito: false, error: 'Venta no encontrada' };
       order = { name: d.name, state: d.state, partner_id: d.partner_id };
@@ -414,7 +412,13 @@ export async function enviarAFabricacion(
       }),
     }));
 
-    const moIds = await odooSales.createManufacturingOrders(orderId, lineas, rawItems, clientName, order.name, !!propia);
+    // MODO_FABRICACION=propio: las órdenes de fabricación se crean en el ERP (moIds guarda los ids de las OF)
+    const moIds = propia && modoFabricacion() === 'propio'
+      ? (await crearOrdenes({
+          planes: rawItems.map((item, i) => planTermopanel(item, clientName, i)),
+          ventaId: orderId, cliente: clientName || null, usuarioId: session.usuarioId,
+        })).map(o => o.id)
+      : await odooSales.createManufacturingOrders(orderId, lineas, rawItems, clientName, order.name, !!propia);
 
     const fabricacion: EnvioFabricacion = {
       enviadoAt: new Date().toISOString(),

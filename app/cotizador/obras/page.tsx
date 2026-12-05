@@ -12,7 +12,7 @@ import { PRECIOS_VIDRIOS } from "@/lib/cotizador/data/vidrios";
 import { estaFueraDeNorma, espesorMinimoNorma } from "@/lib/cotizador/calculos/termopanel";
 import { refsFueraDeNorma, avisoFueraDeNorma, confirmarFueraDeNorma } from "@/lib/cotizador/utils/norma";
 import { getTermopanelConfig } from "@/lib/cotizador/configService";
-import { useDestinoVentas } from "@/app/cotizador/_components/useDestinoVentas";
+import { useDestinoFabricacion, useDestinoVentas } from "@/app/cotizador/_components/useDestinoVentas";
 import { imprimirOrdenesTaller } from "@/lib/cotizador/utils/pdf-fabricacion";
 import { EditorMedida, OpcionesVidrio } from "@/app/cotizador/_components/fabricacion/EditorMedida";
 import {
@@ -169,6 +169,7 @@ const celdaMm = "w-full min-w-[56px] bg-transparent text-sm font-bold p-1 outlin
 
 export default function FabricacionPage() {
   const destinoVentas = useDestinoVentas();
+  const destinoFabricacion = useDestinoFabricacion();
   // Listado
   const [orders, setOrders] = useState<SaleOrder[]>([]);
   const [total, setTotal] = useState(0);
@@ -399,7 +400,7 @@ export default function FabricacionPage() {
         setMensaje(
           res.aviso
             ? { tipo: "aviso", texto: res.aviso }
-            : { tipo: "ok", texto: `Medidas adjuntadas a la venta ${detail.name} en Odoo.` }
+            : { tipo: "ok", texto: `Medidas adjuntadas a la venta ${detail.name} en ${destinoVentas}.` }
         );
       } else {
         setMensaje({ tipo: "error", texto: res.error ?? "No se pudieron guardar las medidas" });
@@ -417,7 +418,7 @@ export default function FabricacionPage() {
       ? `La venta ${detail.name} ya fue enviada a fabricación el ${formatDate(fabricacion.enviadoAt)}.\n\n` +
         `Si la envías de nuevo se crearán órdenes NUEVAS para todas las medidas, además de las ${fabricacion.moIds.length} que ya existen. ¿Continuar?`
       : `¿Enviar la venta ${detail.name} a fabricación?\n\n` +
-        `Se crearán ${filas.length} orden${filas.length !== 1 ? "es" : ""} de fabricación en Odoo ` +
+        `Se crearán ${filas.length} orden${filas.length !== 1 ? "es" : ""} de fabricación en ${destinoFabricacion} ` +
         `(Taller Corte Vidrio y Taller Termopaneles). Puede tardar un momento.`;
     const avisoFN = avisoFueraDeNorma(refsFN());
     if (!confirm(avisoFN ? `⚠ ${avisoFN}\n\n${pregunta}` : pregunta)) return;
@@ -430,7 +431,7 @@ export default function FabricacionPage() {
         setMensaje(
           res.aviso
             ? { tipo: "aviso", texto: res.aviso }
-            : { tipo: "ok", texto: `Venta ${detail.name} enviada a fabricación: se crearon las órdenes en Odoo.` }
+            : { tipo: "ok", texto: `Venta ${detail.name} enviada a fabricación: se crearon las órdenes en ${destinoFabricacion}.` }
         );
       } else {
         setMensaje({ tipo: "error", texto: res.error ?? "No se pudo enviar a fabricación" });
@@ -633,7 +634,7 @@ export default function FabricacionPage() {
               onClick={handleGuardar}
               disabled={saving || enviando || filas.length === 0 || !cambios}
               className="flex items-center gap-2 text-white px-4 py-2 rounded-xl text-sm font-semibold shadow-md hover:shadow-lg transition-all duration-200 disabled:opacity-50 disabled:pointer-events-none transform active:scale-95 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700"
-              title="Adjuntar las medidas a la venta en Odoo, sin modificar sus líneas ni precios"
+              title={`Adjuntar las medidas a la venta en ${destinoVentas}, sin modificar sus líneas ni precios`}
             >
               <Cloud size={16} className={saving ? "animate-spin" : ""} />
               {saving ? "Adjuntando..." : "Adjuntar medidas a la venta"}
@@ -642,7 +643,7 @@ export default function FabricacionPage() {
               onClick={handleEnviarAFabricacion}
               disabled={enviando || saving || !puedeEnviar}
               className="flex items-center gap-2 text-white px-4 py-2 rounded-xl text-sm font-semibold shadow-md hover:shadow-lg transition-all duration-200 disabled:opacity-50 disabled:pointer-events-none transform active:scale-95 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700"
-              title="Crear las órdenes de fabricación y de trabajo en Odoo con las medidas adjuntas"
+              title={`Crear las órdenes de fabricación y de trabajo en ${destinoFabricacion} con las medidas adjuntas`}
             >
               {enviando ? <Loader2 size={16} className="animate-spin" /> : <Hammer size={16} />}
               {enviando ? "Enviando..." : fabricacion ? "Reenviar a fabricación" : "Enviar a fabricación"}
@@ -1025,7 +1026,7 @@ export default function FabricacionPage() {
                   <p className="text-sm font-bold text-slate-800 font-mono">{totalUnidades}</p>
                 </div>
                 <div className="text-right">
-                  <p className="text-[10px] text-slate-400 font-semibold uppercase tracking-wider">Venta Odoo</p>
+                  <p className="text-[10px] text-slate-400 font-semibold uppercase tracking-wider">{destinoVentas === 'Odoo' ? 'Venta Odoo' : 'Venta'}</p>
                   <p className="text-sm font-bold text-teal-700 font-mono">{detail.name}</p>
                 </div>
               </div>
