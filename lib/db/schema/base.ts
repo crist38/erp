@@ -80,6 +80,9 @@ export const productos = pgTable('productos', {
   unidad: text('unidad').notNull().default('Unidad'),
   precioVenta: numeric('precio_venta', { precision: 14, scale: 2 }).notNull().default('0'),
   costo: numeric('costo', { precision: 14, scale: 2 }).notNull().default('0'),
+  // Bodega: si se llevan existencias del producto y bajo qué cantidad avisar
+  controlaStock: boolean('controla_stock').notNull().default(false),
+  stockMinimo: numeric('stock_minimo', { precision: 14, scale: 3 }).notNull().default('0'),
   activo: boolean('activo').notNull().default(true),
   odooId: integer('odoo_id'),
   sodivalId: integer('sodival_id'),

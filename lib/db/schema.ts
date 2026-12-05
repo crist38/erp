@@ -8,3 +8,6 @@
 export * from './schema/base'
 export * from './schema/crm'
 export * from './schema/chatter'
+export * from './schema/bodega'
+export * from './schema/ventas'
+export * from './schema/fabricacion'

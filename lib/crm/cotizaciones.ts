@@ -13,10 +13,12 @@ const c = schema.crmCotizaciones
 export const TIPOS_COTIZACION = ['termopaneles', 'monoliticos', 'formas'] as const
 export type TipoCotizacion = (typeof TIPOS_COTIZACION)[number]
 
-export const TIPO_COTIZACION_LABELS: Record<TipoCotizacion, string> = {
+export const TIPO_COTIZACION_LABELS: Record<TipoCotizacion | 'ventanas_pvc' | 'ventanas_aluminio', string> = {
   termopaneles: 'Termopaneles',
   monoliticos: 'Vidrio monolítico',
   formas: 'Termopaneles con forma',
+  ventanas_pvc: 'Ventanas PVC',
+  ventanas_aluminio: 'Ventanas aluminio',
 }
 
 // Etapa a la que pasa una oportunidad abierta al recibir su primera cotización
@@ -24,7 +26,9 @@ export const ETAPA_COTIZADA = 'Cotización enviada'
 
 export interface CotizacionRecibida {
   oportunidadId?: number | null
-  tipo: TipoCotizacion
+  /** termopanel: cotizador con Odoo o Firebase (referencia = id allá); erp: venta propia (referencia = ventas.id) */
+  sistema?: 'termopanel' | 'erp'
+  tipo: TipoCotizacion | 'ventanas_pvc' | 'ventanas_aluminio'
   referencia: string
   numero?: string | null
   total: number
@@ -70,8 +74,9 @@ export type ResultadoCotizacion =
  */
 export async function recibirCotizacion(d: CotizacionRecibida): Promise<ResultadoCotizacion> {
   const db = getDb()
+  const sistema = d.sistema ?? 'termopanel'
   const [existente] = await db.select().from(c)
-    .where(and(eq(c.sistema, 'termopanel'), eq(c.tipo, d.tipo), eq(c.referencia, d.referencia))).limit(1)
+    .where(and(eq(c.sistema, sistema), eq(c.tipo, d.tipo), eq(c.referencia, d.referencia))).limit(1)
 
   const oportunidadId = existente?.oportunidadId ?? d.oportunidadId
   if (!oportunidadId) return { enlazada: false, motivo: 'La cotización no está enlazada a una oportunidad.' }
@@ -102,7 +107,7 @@ export async function recibirCotizacion(d: CotizacionRecibida): Promise<Resultad
       id = existente.id
     } else {
       const [fila] = await tx.insert(c).values({
-        oportunidadId, sistema: 'termopanel', tipo: d.tipo, referencia: d.referencia, numero,
+        oportunidadId, sistema, tipo: d.tipo, referencia: d.referencia, numero,
         total: String(d.total), confirmada: !!d.confirmada, url: d.url,
       }).returning({ id: c.id })
       await registrarMensaje(tx, {

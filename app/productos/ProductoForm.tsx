@@ -45,12 +45,16 @@ export function ProductoForm({ producto, categorias }: {
         <Campo label="Costo (CLP, neto)">
           <input name="costo" type="number" min="0" step="any" defaultValue={p ? Number(p.costo) : 0} className={inputClass} />
         </Campo>
+        <Campo label="Stock mínimo (avisa en Bodega al llegar a esta cantidad)">
+          <input name="stockMinimo" type="number" min="0" step="any" defaultValue={p ? Number(p.stockMinimo) : 0} className={inputClass} />
+        </Campo>
       </div>
 
       <div className="flex flex-wrap gap-5">
         <Casilla name="seVende" label="Se vende" defaultChecked={p ? p.seVende : true} />
         <Casilla name="seCompra" label="Se compra" defaultChecked={p?.seCompra} />
         <Casilla name="esServicio" label="Es servicio (no se guarda en bodega)" defaultChecked={p?.esServicio} />
+        <Casilla name="controlaStock" label="Controla stock en bodega" defaultChecked={p?.controlaStock} />
         {p && <Casilla name="activo" label="Activo" defaultChecked={p.activo} />}
       </div>
 
