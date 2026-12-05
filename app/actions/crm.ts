@@ -2,14 +2,14 @@
 
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
-import { and, asc, desc, eq, ilike, inArray, ne, or, sql, type SQL } from 'drizzle-orm'
+import { and, asc, count, desc, eq, ilike, inArray, ne, or, sql, type SQL } from 'drizzle-orm'
 import { getDb, schema } from '@/lib/db'
 import type { CrmOportunidad, Origen, TipoTrabajo } from '@/lib/db/schema'
 import { origenEnum, tipoTrabajoEnum } from '@/lib/db/schema'
 import { requireRol } from '@/app/actions/auth'
 import { ordenEntre } from '@/lib/crm/orden'
-import { compararCampos, registrarMensaje } from '@/lib/chatter/seguimiento'
-import { clp } from '@/lib/formato'
+import { registrarMensaje } from '@/lib/chatter/seguimiento'
+import { cambiosLegibles, ganarOportunidad } from '@/lib/crm/historial'
 
 const o = schema.crmOportunidades
 
@@ -28,6 +28,8 @@ export interface Tarjeta {
   tipoTrabajo: TipoTrabajo | null
   vendedor: { id: number; nombre: string } | null
   etiquetas: { nombre: string; color: number }[]
+  // Cotizaciones enlazadas desde el cotizador
+  cotizaciones: number
 }
 
 export interface EtapaTablero {
@@ -100,6 +102,13 @@ export async function obtenerTablero(filtro: { q?: string; vendedorId?: number }
       .where(inArray(schema.crmOportunidadEtiquetas.oportunidadId, ids))
     : []
 
+  const cotizaciones = ids.length
+    ? await db.select({ oportunidadId: schema.crmCotizaciones.oportunidadId, n: count() })
+      .from(schema.crmCotizaciones)
+      .where(inArray(schema.crmCotizaciones.oportunidadId, ids))
+      .groupBy(schema.crmCotizaciones.oportunidadId)
+    : []
+
   const tarjetas: Tarjeta[] = filas.map((f) => ({
     id: f.id,
     titulo: f.titulo,
@@ -113,6 +122,7 @@ export async function obtenerTablero(filtro: { q?: string; vendedorId?: number }
     tipoTrabajo: f.tipoTrabajo,
     vendedor: f.vendedorId ? { id: f.vendedorId, nombre: f.vendedorNombre! } : null,
     etiquetas: etiquetas.filter((e) => e.oportunidadId === f.id).map(({ nombre, color }) => ({ nombre, color })),
+    cotizaciones: cotizaciones.find((x) => x.oportunidadId === f.id)?.n ?? 0,
   }))
 
   return { etapas: etapas as EtapaTablero[], tarjetas }
@@ -239,7 +249,7 @@ export async function crearRapido(etapaId: number, datos: {
     tarjeta: {
       id: nueva.id, titulo: nueva.titulo, etapaId, orden: nueva.orden, estado: nueva.estado, tipo: nueva.tipo,
       cliente: nombreCliente, ingreso, prioridad: 0, tipoTrabajo: null,
-      vendedor: { id: usuario.uid, nombre: usuario.nombre }, etiquetas: [],
+      vendedor: { id: usuario.uid, nombre: usuario.nombre }, etiquetas: [], cotizaciones: 0,
     },
   }
 }
@@ -249,28 +259,7 @@ export async function crearRapido(etapaId: number, datos: {
 /** Marca como ganada y la mueve a la etapa de ganadas, si existe. */
 export async function marcarGanada(id: number) {
   const usuario = await requireRol('vendedor')
-  const db = getDb()
-  const [actual] = await db.select().from(o).where(eq(o.id, id)).limit(1)
-  if (!actual) throw new Error('La oportunidad ya no existe.')
-  const [ganada] = await db.select().from(schema.crmEtapas)
-    .where(and(eq(schema.crmEtapas.esGanada, true), eq(schema.crmEtapas.activa, true)))
-    .orderBy(asc(schema.crmEtapas.secuencia)).limit(1)
-
-  const cambios: Partial<CrmOportunidad> = {
-    estado: 'ganada', probabilidad: 100, cerradaEn: new Date(), actualizadoEn: new Date(),
-  }
-  if (ganada && ganada.id !== actual.etapaId) {
-    const [primera] = await db.select({ orden: o.orden }).from(o)
-      .where(eq(o.etapaId, ganada.id)).orderBy(asc(o.orden)).limit(1)
-    Object.assign(cambios, { etapaId: ganada.id, orden: (primera?.orden ?? 1) - 1 })
-  }
-  await db.transaction(async (tx) => {
-    await tx.update(o).set(cambios).where(eq(o.id, id))
-    await registrarMensaje(tx, {
-      modelo: 'oportunidad', registroId: id, tipo: 'cambio', autorId: usuario.uid,
-      cambios: await cambiosLegibles(actual, cambios),
-    })
-  })
+  await ganarOportunidad(id, usuario.uid)
   revalidatePath('/crm')
 }
 
@@ -327,11 +316,11 @@ export async function cambiarPrioridad(id: number, prioridad: number) {
 export async function obtenerOportunidad(id: number) {
   await requireRol('vendedor')
   const db = getDb()
-  const [fila] = await db.select({ oportunidad: o, contactoNombre: schema.contactos.nombre })
+  const [fila] = await db.select({ oportunidad: o, contactoNombre: schema.contactos.nombre, contactoRut: schema.contactos.rut })
     .from(o).leftJoin(schema.contactos, eq(schema.contactos.id, o.contactoId))
     .where(eq(o.id, id)).limit(1)
   if (!fila) return null
-  return { ...fila.oportunidad, contactoNombre: fila.contactoNombre }
+  return { ...fila.oportunidad, contactoNombre: fila.contactoNombre, contactoRut: fila.contactoRut }
 }
 
 /** Datos para los selectores del formulario: etapas, vendedores y motivos de pérdida. */
@@ -348,6 +337,14 @@ export async function opcionesCrm() {
       .where(eq(schema.crmMotivosPerdida.activo, true)).orderBy(asc(schema.crmMotivosPerdida.nombre)),
   ])
   return { etapas, vendedores, motivos }
+}
+
+/** Cotizaciones del cotizador Termopanel enlazadas a la oportunidad, la más reciente primero. */
+export async function cotizacionesOportunidad(id: number) {
+  await requireRol('vendedor')
+  return getDb().select().from(schema.crmCotizaciones)
+    .where(eq(schema.crmCotizaciones.oportunidadId, id))
+    .orderBy(desc(schema.crmCotizaciones.creadoEn))
 }
 
 /** Historial de la oportunidad, del más nuevo al más antiguo, con los cambios de cada mensaje. */
@@ -488,54 +485,4 @@ export async function buscarClientes(q: string) {
     ))
     .orderBy(asc(schema.contactos.nombre))
     .limit(10)
-}
-
-// ---------- Historial legible ----------
-
-const ESTADOS: Record<string, string> = { abierta: 'Abierta', ganada: 'Ganada', perdida: 'Perdida' }
-
-/** Traduce los cambios a textos legibles: nombres de etapa, vendedor y montos en CLP. */
-async function cambiosLegibles(antes: CrmOportunidad, despues: Partial<CrmOportunidad>) {
-  const db = getDb()
-  const nombreEtapa = async (v: unknown) => {
-    if (!v) return null
-    const [e] = await db.select({ n: schema.crmEtapas.nombre }).from(schema.crmEtapas).where(eq(schema.crmEtapas.id, Number(v)))
-    return e?.n ?? null
-  }
-  const nombreUsuario = async (v: unknown) => {
-    if (!v) return null
-    const [u] = await db.select({ n: schema.usuarios.nombre }).from(schema.usuarios).where(eq(schema.usuarios.id, Number(v)))
-    return u?.n ?? null
-  }
-  const nombreMotivo = async (v: unknown) => {
-    if (!v) return null
-    const [m] = await db.select({ n: schema.crmMotivosPerdida.nombre }).from(schema.crmMotivosPerdida)
-      .where(eq(schema.crmMotivosPerdida.id, Number(v)))
-    return m?.n ?? null
-  }
-
-  const cambios = compararCampos(antes, despues, [
-    { campo: 'titulo', etiqueta: 'Título' },
-    { campo: 'etapaId', etiqueta: 'Etapa' },
-    { campo: 'estado', etiqueta: 'Estado', mostrar: (v) => ESTADOS[String(v)] ?? null },
-    { campo: 'vendedorId', etiqueta: 'Vendedor' },
-    { campo: 'ingresoEsperado', etiqueta: 'Ingreso esperado', mostrar: (v) => clp(v as string) },
-    { campo: 'probabilidad', etiqueta: 'Probabilidad', mostrar: (v) => `${v} %` },
-    { campo: 'motivoPerdidaId', etiqueta: 'Motivo de pérdida' },
-    {
-      campo: 'fechaCierre', etiqueta: 'Cierre estimado',
-      mostrar: (v) => (v ? (v as Date).toLocaleDateString('es-CL', { timeZone: 'America/Santiago' }) : null),
-    },
-  ])
-
-  // Los ids se muestran por su nombre
-  for (const c of cambios) {
-    const traducir = c.campo === 'etapaId' ? nombreEtapa
-      : c.campo === 'vendedorId' ? nombreUsuario
-      : c.campo === 'motivoPerdidaId' ? nombreMotivo : null
-    if (!traducir) continue
-    c.valorAnterior = await traducir(antes[c.campo as keyof CrmOportunidad])
-    c.valorNuevo = await traducir(despues[c.campo as keyof CrmOportunidad])
-  }
-  return cambios
 }

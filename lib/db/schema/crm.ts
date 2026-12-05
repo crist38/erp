@@ -99,3 +99,30 @@ export type CrmEtiqueta = typeof crmEtiquetas.$inferSelect
 export type CrmMotivoPerdida = typeof crmMotivosPerdida.$inferSelect
 export type TipoTrabajo = (typeof tipoTrabajoEnum.enumValues)[number]
 export type Origen = (typeof origenEnum.enumValues)[number]
+
+// Cotizaciones hechas en otras apps (por ahora el cotizador Termopanel) enlazadas a una oportunidad.
+// Las crea y actualiza el endpoint /api/integraciones/cotizador.
+export const sistemaCotizacionEnum = pgEnum('sistema_cotizacion', ['termopanel'])
+
+export const crmCotizaciones = pgTable('crm_cotizaciones', {
+  id: serial('id').primaryKey(),
+  oportunidadId: integer('oportunidad_id').notNull().references(() => crmOportunidades.id, { onDelete: 'cascade' }),
+  sistema: sistemaCotizacionEnum('sistema').notNull().default('termopanel'),
+  // Tipo dentro del sistema: termopaneles, monoliticos, formas
+  tipo: text('tipo').notNull(),
+  // Id del documento en el sistema de origen (Firestore u Odoo)
+  referencia: text('referencia').notNull(),
+  // Número visible: TP-0012, S00045
+  numero: text('numero'),
+  // Neto en pesos chilenos
+  total: numeric('total', { precision: 14, scale: 2 }).notNull().default('0'),
+  confirmada: boolean('confirmada').notNull().default(false),
+  url: text('url'),
+  creadoEn: timestamp('creado_en', { withTimezone: true }).notNull().defaultNow(),
+  actualizadoEn: timestamp('actualizado_en', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex('crm_cotizaciones_referencia_idx').on(t.sistema, t.tipo, t.referencia),
+  index('crm_cotizaciones_oportunidad_idx').on(t.oportunidadId),
+])
+
+export type CrmCotizacion = typeof crmCotizaciones.$inferSelect

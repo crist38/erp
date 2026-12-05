@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { useState } from 'react'
 import { useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import { MoreVertical, Star, Trophy } from 'lucide-react'
+import { FileText, MoreVertical, Star, Trophy } from 'lucide-react'
 import type { Tarjeta as TarjetaDatos } from '@/app/actions/crm'
 import { clp } from '@/lib/formato'
 import { COLORES_ETIQUETA, TIPO_TRABAJO_LABELS } from '@/lib/crm/etiquetas'
@@ -90,6 +90,11 @@ export function TarjetaContenido({ t, acciones, arrastrando }: {
           ))}
         </div>
         <div className="flex items-center gap-2">
+          {t.cotizaciones > 0 && (
+            <span title={`${t.cotizaciones} cotización(es) en el cotizador`} className="inline-flex items-center gap-0.5 text-xs text-slate-500">
+              <FileText size={13} />{t.cotizaciones}
+            </span>
+          )}
           {t.ingreso > 0 && <span className="text-slate-700 font-medium tabular-nums">{clp(t.ingreso)}</span>}
           {t.vendedor && (
             <span title={t.vendedor.nombre}
