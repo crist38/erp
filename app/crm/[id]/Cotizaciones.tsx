@@ -1,25 +1,27 @@
-import { ExternalLink, FileText, Plus } from 'lucide-react'
+import Link from 'next/link'
+import { FileText, Plus } from 'lucide-react'
 import type { CrmCotizacion } from '@/lib/db/schema'
 import { TIPO_COTIZACION_LABELS, type TipoCotizacion } from '@/lib/crm/cotizaciones'
 import { clp } from '@/lib/formato'
 
 // Página del cotizador para cada tipo de cotización
-const RUTAS: Record<TipoCotizacion, string> = { termopaneles: '/', monoliticos: '/monolitico', formas: '/formas' }
+const RUTAS: Record<TipoCotizacion, string> = {
+  termopaneles: '/cotizador', monoliticos: '/cotizador/monolitico', formas: '/cotizador/formas',
+}
 
 /**
- * Cotizaciones hechas en el cotizador Termopanel para esta oportunidad, y botones para
+ * Cotizaciones hechas en el cotizador (módulo /cotizador) para esta oportunidad, y botones para
  * abrir el cotizador con el cliente ya cargado. Al guardar allá, la cotización aparece aquí.
  */
 export function Cotizaciones({ oportunidad, cotizaciones }: {
   oportunidad: { id: number; titulo: string; cliente: string | null; rut: string | null }
   cotizaciones: CrmCotizacion[]
 }) {
-  const base = process.env.COTIZADOR_URL?.replace(/\/$/, '')
   const enlace = (tipo: TipoCotizacion) => {
     const p = new URLSearchParams({ crm: String(oportunidad.id), obra: oportunidad.titulo })
     if (oportunidad.cliente) p.set('cliente', oportunidad.cliente)
     if (oportunidad.rut) p.set('rut', oportunidad.rut)
-    return `${base}${RUTAS[tipo]}?${p}`
+    return `${RUTAS[tipo]}?${p}`
   }
 
   return (
@@ -32,7 +34,7 @@ export function Cotizaciones({ oportunidad, cotizaciones }: {
               <span className="flex items-center gap-1.5 min-w-0">
                 <FileText size={14} className="text-slate-400 shrink-0" />
                 {c.url
-                  ? <a href={c.url} target="_blank" rel="noopener noreferrer" className="text-marca hover:underline truncate">{c.numero ?? c.referencia}</a>
+                  ? <a href={rutaInterna(c.url)} className="text-marca hover:underline truncate">{c.numero ?? c.referencia}</a>
                   : <span className="truncate">{c.numero ?? c.referencia}</span>}
                 <span className="text-xs text-slate-400 truncate">{TIPO_COTIZACION_LABELS[c.tipo as TipoCotizacion] ?? c.tipo}</span>
               </span>
@@ -46,18 +48,29 @@ export function Cotizaciones({ oportunidad, cotizaciones }: {
       ) : (
         <p className="text-sm text-slate-400 mb-3">Aún no hay cotizaciones para esta oportunidad.</p>
       )}
-      {base ? (
-        <div className="flex flex-wrap gap-2">
-          {(Object.keys(RUTAS) as TipoCotizacion[]).map((tipo) => (
-            <a key={tipo} href={enlace(tipo)} target="_blank" rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-medium border border-marca/40 text-marca hover:bg-marca/5">
-              <Plus size={13} /> {TIPO_COTIZACION_LABELS[tipo]} <ExternalLink size={11} />
-            </a>
-          ))}
-        </div>
-      ) : (
-        <p className="text-xs text-slate-400">Para cotizar desde aquí, define COTIZADOR_URL en las variables de entorno del ERP.</p>
-      )}
+      <div className="flex flex-wrap gap-2">
+        {(Object.keys(RUTAS) as TipoCotizacion[]).map((tipo) => (
+          <Link key={tipo} href={enlace(tipo)}
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-medium border border-marca/40 text-marca hover:bg-marca/5">
+            <Plus size={13} /> {TIPO_COTIZACION_LABELS[tipo]}
+          </Link>
+        ))}
+      </div>
     </section>
   )
+}
+
+/**
+ * Las cotizaciones guardadas cuando el cotizador era otra app traen su URL completa.
+ * Si apuntan a una página del cotizador, se abren en el módulo /cotizador del ERP.
+ */
+function rutaInterna(url: string): string {
+  try {
+    const u = new URL(url)
+    if (u.pathname.startsWith('/cotizador')) return u.pathname + u.search
+    const viejas: Record<string, string> = { '/': '/cotizador', '/monolitico': '/cotizador/monolitico', '/formas': '/cotizador/formas' }
+    return viejas[u.pathname] ? viejas[u.pathname] + u.search : url
+  } catch {
+    return url
+  }
 }

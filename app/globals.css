@@ -5,3 +5,13 @@
   --color-marca-oscuro: #6b4c64;
   --color-marca-claro: #8f6b88;
 }
+
+/* Campos numéricos sin flechas (cotizador) */
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+input[type="number"] {
+  -moz-appearance: textfield;
+}
