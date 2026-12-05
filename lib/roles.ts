@@ -28,6 +28,8 @@ const RUTAS: { prefijo: string; roles: Rol[] }[] = [
   // Cotizador (antes crist38/Termopanel). La configuración de precios es solo de Administración.
   { prefijo: '/cotizador/configuracion', roles: [] },
   { prefijo: '/cotizador', roles: ['vendedor', 'taller'] },
+  // Talleres no exige sesión del ERP (ver proxy.ts); el enlace del menú es para estos roles
+  { prefijo: '/talleres', roles: ['taller'] },
   { prefijo: '/contactos', roles: TODOS },
   { prefijo: '/productos', roles: TODOS },
   { prefijo: '/', roles: TODOS },

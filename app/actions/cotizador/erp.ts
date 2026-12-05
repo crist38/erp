@@ -40,3 +40,8 @@ export async function avisarCotizacionErp(a: AvisoCotizacion): Promise<Resultado
     return { configurado: true, error: 'No se pudo guardar el enlace en el CRM.' }
   }
 }
+
+/** Nombre del usuario del ERP con sesión, para saludar en las páginas del cotizador. */
+export async function nombreUsuarioCotizador(): Promise<string> {
+  return (await getUsuarioCotizador())?.nombre ?? ''
+}

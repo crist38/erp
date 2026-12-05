@@ -11,6 +11,10 @@ export async function proxy(request: NextRequest) {
   if (pathname === '/login') return NextResponse.next()
   // Integraciones entre apps: se autentican con su propio token (ver app/api/integraciones)
   if (pathname.startsWith('/api/integraciones/')) return NextResponse.next()
+  // Talleres: los operarios entran con su usuario de Odoo, no con el del ERP
+  if (pathname === '/talleres' || pathname.startsWith('/talleres/') || pathname.startsWith('/api/talleres/')) {
+    return NextResponse.next()
+  }
 
   const session = await verifySessionToken(request.cookies.get(SESSION_COOKIE)?.value)
   if (!session) {

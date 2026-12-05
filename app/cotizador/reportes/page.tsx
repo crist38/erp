@@ -1,5 +1,6 @@
 'use client'
 
+import { nombreUsuarioCotizador } from '@/app/actions/cotizador/erp';
 import React, { useState, useEffect, Suspense } from 'react';
 import jsPDF from 'jspdf';
 import { ALTO_LINEA_PALILLAJE, dibujarPalillaje, palillajeDeTexto, piePalillaje } from '@/lib/cotizador/utils/palillaje-ot';
@@ -73,26 +74,13 @@ function ReportsDashboardContent() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [stats, setStats] = useState<ReportStats | null>(null);
-  const [userName, setUserName] = useState('cristian3877');
+  const [userName, setUserName] = useState('');
   // Estado para saber qué pedido está generando PDF (presupuesto o taller)
   const [pdfLoading, setPdfLoading] = useState<{ id: number; tipo: 'presupuesto' | 'taller' } | null>(null);
 
-  // Cargar nombre del usuario desde la cookie
+  // Nombre del usuario del ERP
   useEffect(() => {
-    const cookieVal = document.cookie
-      .split('; ')
-      .find((r) => r.startsWith('odoo_user='))
-      ?.split('=')
-      .slice(1)
-      .join('=');
-    if (cookieVal) {
-      try {
-        const parsed = JSON.parse(decodeURIComponent(cookieVal));
-        const name = parsed.name || parsed.email?.split('@')[0] || 'cristian3877';
-        // Limpiar para que coincida con el estilo si es un email completo
-        setUserName(name.includes('@') ? name.split('@')[0] : name);
-      } catch {}
-    }
+    nombreUsuarioCotizador().then((n) => setUserName(n.split(' ')[0] || n)).catch(() => {});
   }, []);
 
   // Cargar datos de Odoo
@@ -413,7 +401,7 @@ function ReportsDashboardContent() {
       <header className="max-w-7xl mx-auto flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-8">
         <div>
           <h1 className="text-3xl font-extrabold text-slate-800 tracking-tight">
-            {filtro === 'fecha_especifica' && fechaSeleccionada ? `Reporte del ${new Date(fechaSeleccionada + 'T00:00:00').toLocaleDateString('es-CL')}` : `Bienvenido, ${userName}`}
+            {filtro === 'fecha_especifica' && fechaSeleccionada ? `Reporte del ${new Date(fechaSeleccionada + 'T00:00:00').toLocaleDateString('es-CL')}` : (userName ? `Bienvenido, ${userName}` : 'Reportes')}
           </h1>
           <p className="text-slate-500 text-sm mt-1 print:hidden">
             Aquí tienes un resumen de la actividad del negocio.

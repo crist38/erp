@@ -11,6 +11,24 @@ Sistema propio de PRO WINDOWS para reemplazar Odoo: ventas y CRM, fabricación, 
 
 Después vienen los tickets de postventa (reparación y recambio) con vista móvil para técnicos en terreno.
 
+## Módulos que todavía trabajan con Odoo
+
+El cotizador de termopaneles y la app de Talleres, que antes estaban en los repositorios
+crist38/Termopanel y crist38/talleres, ahora son parte de este ERP. Siguen leyendo y escribiendo
+en Odoo (ventas, órdenes de fabricación y de trabajo, compras) hasta que cada módulo pase a la base propia.
+Necesitan las variables `ODOO_*` de `.env.example` y que Odoo esté activo.
+
+- **Cotizador** (`/cotizador`): termopaneles, vidrio monolítico, formas, planchas a cortar, fabricación de obras,
+  reposiciones, cotizaciones, reportes y configuración de precios. Usa el login del ERP: cada usuario queda
+  enlazado a su usuario de Odoo por email (columna `usuarios.odoo_uid`, que también llena `importar-odoo`),
+  y las ventas que crea quedan a su nombre en Odoo. Si Odoo no está configurado, no responde o el usuario no
+  existe allá, las cotizaciones se guardan en Firebase como antes. Desde una oportunidad del CRM, los botones
+  de **Cotizaciones** abren el cotizador con el cliente cargado y al guardar la cotización queda enlazada.
+- **Talleres** (`/talleres`): interfaz de operario para tablets. No usa el login del ERP: cada operario entra
+  con su usuario y contraseña de Odoo para que iniciar, pausar y cerrar órdenes quede a su nombre. El navegador
+  habla con Odoo a través de `/api/talleres/odoo/...` (reemplaza el proxy Express de la app anterior). La sesión
+  se cierra tras 3 minutos sin uso. Los talleres que ve cada operario se definen en `app/talleres/_lib/formatos.ts`.
+
 ## Stack
 
 - [Next.js](https://nextjs.org/) 16 (App Router, Server Actions), React 19 y TypeScript
@@ -53,10 +71,12 @@ En Vercel define `DATABASE_URL` y `SESSION_SECRET` en las variables de entorno d
 | Rol | Puede |
 | --- | --- |
 | Administración | Todo, incluida la página Usuarios |
-| Vendedor | CRM (todas las oportunidades); ver y editar clientes y proveedores; ver productos |
+| Vendedor | CRM (todas las oportunidades); Cotizador; ver y editar clientes y proveedores; ver productos |
 | Bodega | Ver y editar clientes, proveedores y productos |
-| Taller | Ver clientes y productos |
+| Taller | Cotizador (fabricación de obras, reposiciones); ver clientes y productos |
 | Técnico en terreno | Ver clientes y productos |
+
+La configuración de precios del Cotizador es solo de Administración. Talleres no depende del rol: entra quien tenga usuario en Odoo.
 
 Las reglas de acceso por sección están en `lib/roles.ts` (las aplica `proxy.ts`) y cada acción del servidor revisa el rol con `requireRol`. Desactivar a un usuario corta su acceso de inmediato.
 
@@ -64,6 +84,9 @@ Las reglas de acceso por sección están en `lib/roles.ts` (las aplica `proxy.ts
 
 - `app/`: páginas y acciones del servidor (`app/actions`)
 - `app/crm/`: CRM. Tablero Kanban (`_kanban/`, arrastrar y soltar con dnd-kit) y ficha de oportunidad
+- `app/cotizador/`, `app/actions/cotizador/` y `lib/cotizador/`: Cotizador (cálculos, PDF, conexión con Odoo y Firebase); `lib/cotizador/sesion.ts` enlaza el usuario del ERP con el de Odoo
+- `app/talleres/` y `app/api/talleres/odoo/`: Talleres (páginas, estado del operario y puente con Odoo)
+- `lib/odoo.ts`: cliente JSON-RPC de Odoo con el usuario de API
 - `lib/db/`: conexión a la base y esquema por módulo en `lib/db/schema/` (`base`, `crm`, `chatter`); migraciones en `drizzle/`
 - `app/components/chatter/` y `lib/chatter/`: chatter compartido por todos los módulos (notas, actividades programadas e historial de cambios); hoy en oportunidades y contactos. `/crm/actividades` lista las actividades pendientes de cada usuario
 - `lib/session.ts`, `lib/auth/`, `lib/roles.ts`: sesión, contraseñas y permisos
