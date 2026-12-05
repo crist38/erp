@@ -12,6 +12,7 @@ import {
 } from "@/app/actions/cotizador/odoo";
 import { ClientSelector } from "@/app/cotizador/_components/ClientSelector";
 import { CotizacionesFirebase } from "@/app/cotizador/_components/CotizacionesFirebase";
+import { useDestinoVentas } from "@/app/cotizador/_components/useDestinoVentas";
 import { leerAbonosOdoo, esErrorSinSesion, firebaseConfigurado } from "@/lib/cotizador/cotizacionesFirestore";
 import { Abono, abonosValidos, totalAbonado, dibujarAbonosPDF } from "@/lib/cotizador/abonos";
 import {
@@ -232,6 +233,7 @@ const PAGE_SIZE = 15;
 // â”€â”€â”€ Component â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export default function CotizacionesPage() {
+  const destinoVentas = useDestinoVentas();
   const router = useRouter();
 
   // Listado
@@ -407,6 +409,7 @@ export default function CotizacionesPage() {
     try {
       const res = await confirmarCotizacionOdoo(detail.id);
       if (res.exito) {
+        if (res.aviso) alert(`⚠️ ${res.aviso}`);
         // Refrescar lista y detalle
         fetchOrders(search, stateFilter, page, sortBy);
         openDetail(detail.id);
@@ -1005,7 +1008,7 @@ export default function CotizacionesPage() {
               <FileText size={18} className="text-[#7a5973]" />
             </div>
             <div>
-              <h1 className="text-lg font-bold text-slate-800 leading-tight">Cotizaciones Odoo</h1>
+              <h1 className="text-lg font-bold text-slate-800 leading-tight">Cotizaciones {destinoVentas === 'Odoo' ? 'Odoo' : 'del ERP'}</h1>
               <p className="text-xs text-slate-400">Listado de órdenes de venta almacenadas en el sistema</p>
             </div>
           </div>

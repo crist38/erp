@@ -9,6 +9,7 @@ import { Plus, Trash2, Cloud, ArrowLeft, BarChart2, Triangle, RotateCcw, Printer
 import { guardarCotizacionEnOdoo, obtenerCotizacionParaEditar, actualizarCotizacionEnOdoo } from '@/app/actions/cotizador/odoo';
 import { guardarCotizacionFirestore, esErrorSinSesion, esIdFirestore, firebaseConfigurado } from '@/lib/cotizador/cotizacionesFirestore';
 import { useEnlaceCrm, BannerCrm } from '@/app/cotizador/_components/EnlaceCrm';
+import { useDestinoVentas } from '@/app/cotizador/_components/useDestinoVentas';
 import { doc, getDoc } from 'firebase/firestore';
 import { db } from '@/lib/cotizador/firebase';
 import { ClientSelector } from '@/app/cotizador/_components/ClientSelector';
@@ -76,6 +77,7 @@ function ShapesCADCotizadorContent() {
   const router = useRouter();
 
   // Enlace con el CRM del ERP: precarga el cliente cuando se abre desde una oportunidad
+  const destinoVentas = useDestinoVentas();
   const enlaceCrm = useEnlaceCrm(editId, ({ cliente, rut, obra }) => {
     if (cliente) setClientName(cliente);
     if (rut) setClientRut(rut);
@@ -540,18 +542,19 @@ function ShapesCADCotizadorContent() {
           alert(`✅ Cotización ${odooRes.cotizacionName} guardada en Firebase (Odoo no está disponible). A continuación se descargará${isConfirm ? 'n los PDFs' : ' el Presupuesto PDF'}.`);
         } else if (isOdooId) {
           if (isConfirm) {
-            alert(`✅ ¡Listo! Cotización ${odooRes.cotizacionName} confirmada en Odoo con sus órdenes de fabricación. A continuación se descargarán los PDFs.`);
+            alert(`✅ ¡Listo! Cotización ${odooRes.cotizacionName} confirmada en ${destinoVentas}${(odooRes as { aviso?: string }).aviso ? '' : ' con sus órdenes de fabricación'}. A continuación se descargarán los PDFs.`);
           } else {
-            alert(`✅ ¡Listo! Cotización ${odooRes.cotizacionName} actualizada como borrador en Odoo. A continuación se descargará el Presupuesto PDF.`);
+            alert(`✅ ¡Listo! Cotización ${odooRes.cotizacionName} actualizada como borrador en ${destinoVentas}. A continuación se descargará el Presupuesto PDF.`);
           }
         } else {
           if (isConfirm) {
-            alert(`✅ ¡Listo! Orden de venta ${odooRes.cotizacionName} confirmada en Odoo con sus órdenes de fabricación. A continuación se descargarán los PDFs.`);
+            alert(`✅ ¡Listo! Orden de venta ${odooRes.cotizacionName} confirmada en ${destinoVentas}${(odooRes as { aviso?: string }).aviso ? '' : ' con sus órdenes de fabricación'}. A continuación se descargarán los PDFs.`);
           } else {
-            alert(`✅ ¡Listo! Cotización ${odooRes.cotizacionName} guardada como borrador en Odoo. A continuación se descargará el Presupuesto PDF.`);
+            alert(`✅ ¡Listo! Cotización ${odooRes.cotizacionName} guardada como borrador en ${destinoVentas}. A continuación se descargará el Presupuesto PDF.`);
           }
         }
         
+        if ((odooRes as { aviso?: string }).aviso) alert(`⚠️ ${(odooRes as { aviso?: string }).aviso}`);
         const finalBudgetName = odooRes.cotizacionName || 'Borrador';
         setBudgetName(finalBudgetName);
 
@@ -574,7 +577,7 @@ function ShapesCADCotizadorContent() {
           router.push('/cotizador/cotizaciones');
         }
       } else {
-        alert(`Error desde ${enFirebase ? 'Firebase' : 'Odoo'}: ${odooRes.error}`);
+        alert(`Error desde ${enFirebase ? 'Firebase' : destinoVentas}: ${odooRes.error}`);
       }
     } catch (error) {
       console.error(error);
@@ -1287,7 +1290,7 @@ function ShapesCADCotizadorContent() {
                 : 'bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-700 hover:to-blue-700'
             }`}
             disabled={isSyncingOdoo || items.length === 0}
-            title="Guardar la cotización en Odoo y generar PDF del Presupuesto"
+            title={`Guardar la cotización en ${destinoVentas} y generar PDF del Presupuesto`}
           >
             <Cloud size={16} className={isSyncingOdoo ? 'animate-spin' : ''} />
             {isSyncingOdoo && !editId ? 'Guardando...' : 'Guardar Cotización / Presupuesto PDF'}

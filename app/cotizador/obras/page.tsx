@@ -12,6 +12,7 @@ import { PRECIOS_VIDRIOS } from "@/lib/cotizador/data/vidrios";
 import { estaFueraDeNorma, espesorMinimoNorma } from "@/lib/cotizador/calculos/termopanel";
 import { refsFueraDeNorma, avisoFueraDeNorma, confirmarFueraDeNorma } from "@/lib/cotizador/utils/norma";
 import { getTermopanelConfig } from "@/lib/cotizador/configService";
+import { useDestinoVentas } from "@/app/cotizador/_components/useDestinoVentas";
 import { imprimirOrdenesTaller } from "@/lib/cotizador/utils/pdf-fabricacion";
 import { EditorMedida, OpcionesVidrio } from "@/app/cotizador/_components/fabricacion/EditorMedida";
 import {
@@ -167,6 +168,7 @@ const celdaMm = "w-full min-w-[56px] bg-transparent text-sm font-bold p-1 outlin
 // ─── Component ───────────────────────────────────────────────────────────────
 
 export default function FabricacionPage() {
+  const destinoVentas = useDestinoVentas();
   // Listado
   const [orders, setOrders] = useState<SaleOrder[]>([]);
   const [total, setTotal] = useState(0);
@@ -472,7 +474,7 @@ export default function FabricacionPage() {
             <img src="/logo.png" alt="ProWindows Logo" className="h-10 sm:h-12 object-contain" />
             <div className="hidden sm:block border-l-2 border-slate-200 pl-4">
               <h2 className="text-sm font-semibold text-slate-500 uppercase tracking-wider">Fabricación</h2>
-              <p className="text-xs text-slate-500 mt-1">Ventas de obra con la etiqueta Taller PVC o Taller de Aluminio en Odoo</p>
+              <p className="text-xs text-slate-500 mt-1">{destinoVentas === 'Odoo' ? 'Ventas de obra con la etiqueta Taller PVC o Taller de Aluminio en Odoo' : 'Ventas de ventanas PVC y aluminio del ERP (cargadas desde WinPerfil)'}</p>
             </div>
           </div>
           <button

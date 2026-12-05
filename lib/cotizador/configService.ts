@@ -1,4 +1,5 @@
-import { doc, getDoc, setDoc } from 'firebase/firestore';
+import { doc, getDoc } from 'firebase/firestore';
+import { leerConfigCotizador, guardarConfigCotizador } from '@/app/actions/ventas/cotizador';
 import { db } from './firebase';
 import { PRECIOS_VIDRIOS, Vidrio } from './data/vidrios';
 import { PARAMETROS_DEFAULT, ParametrosCalculo } from './calculos/termopanel';
@@ -92,7 +93,41 @@ function guardarConfigLocal(config: TermopanelConfig) {
  * así un cambio de precio hecho en un equipo se ve en todos. La copia en localStorage
  * solo se usa si Firebase no responde (o si no hay Firebase configurado).
  */
+/** Completa con los valores por defecto lo que falte en una configuración guardada. */
+function normalizarConfig(data: Partial<TermopanelConfig>): TermopanelConfig {
+  const rawParams = data.parametrosCalculo || {};
+  const parametrosCalculo = { ...PARAMETROS_DEFAULT, ...rawParams };
+  if (parametrosCalculo.costoPulido === undefined && (rawParams as any).costoGasArgon !== undefined) {
+    parametrosCalculo.costoPulido = (rawParams as any).costoGasArgon;
+  }
+  return {
+    ...DEFAULT_CONFIG,
+    ...data,
+    parametrosCalculo,
+    preciosSeparadores: data.preciosSeparadores?.length ? data.preciosSeparadores : PRECIOS_SEPARADORES_DEFAULT,
+  };
+}
+
+/**
+ * Configuración de precios. La fuente es la base del ERP (tabla configuracion).
+ * Mientras no se haya guardado ahí, se lee la de Firebase como antes; al guardarla
+ * una vez desde Configuración queda en el ERP para todos los equipos.
+ */
 export async function getTermopanelConfig(): Promise<TermopanelConfig> {
+  try {
+    const enErp = await leerConfigCotizador();
+    if (enErp && typeof enErp === 'object') {
+      const config = normalizarConfig(enErp as Partial<TermopanelConfig>);
+      guardarConfigLocal(config);
+      return config;
+    }
+  } catch (error) {
+    console.warn('No se pudo leer la configuración del ERP.', error);
+  }
+  return getTermopanelConfigFirebase();
+}
+
+async function getTermopanelConfigFirebase(): Promise<TermopanelConfig> {
   if (!firebaseDisponible()) {
     return leerConfigLocal() ?? DEFAULT_CONFIG;
   }
@@ -135,15 +170,8 @@ export async function getTermopanelConfig(): Promise<TermopanelConfig> {
 
 export async function saveTermopanelConfig(config: TermopanelConfig): Promise<void> {
   guardarConfigLocal(config);
-
-  if (!firebaseDisponible()) {
-    return;
-  }
-
   // Si falla, se lanza el error para que la pantalla de configuración avise
-  // (antes se decía "guardado" aunque Firebase no lo hubiera recibido).
-  const docRef = doc(db, 'configuracion', 'termopaneles');
-  await setDoc(docRef, config);
+  await guardarConfigCotizador(JSON.parse(JSON.stringify(config)));
 }
 
 /**

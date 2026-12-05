@@ -7,6 +7,8 @@
 import { revalidatePath } from 'next/cache'
 import { leerCotizacion, recibirCotizacion } from '@/lib/crm/cotizaciones'
 import { getUsuarioCotizador } from '@/lib/cotizador/sesion'
+import { ventasPropias } from '@/lib/ventas/modo'
+import { avisarVentaCrm } from '@/lib/ventas/crm'
 
 export type TipoCotizacionErp = 'termopaneles' | 'monoliticos' | 'formas'
 
@@ -29,6 +31,11 @@ export interface ResultadoAviso {
 
 export async function avisarCotizacionErp(a: AvisoCotizacion): Promise<ResultadoAviso> {
   if (!(await getUsuarioCotizador())) return { configurado: true, error: 'Sesión expirada.' }
+  // Venta propia: la referencia es el id de la venta en el ERP (las de Firebase no son numéricas)
+  if (ventasPropias() && /^\d+$/.test(String(a.referencia))) {
+    const enlazada = await avisarVentaCrm(Number(a.referencia), a.oportunidadId)
+    return { configurado: true, enlazada }
+  }
   const leido = leerCotizacion(a)
   if ('error' in leido) return { configurado: true, error: leido.error }
   try {

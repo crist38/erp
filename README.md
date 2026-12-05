@@ -81,12 +81,24 @@ En Vercel define `DATABASE_URL` y `SESSION_SECRET` en las variables de entorno d
 
 Las existencias solo cambian a través de `registrarMovimiento` y `ajustarAConteo` (`lib/bodega/stock.ts`), dentro de una transacción que bloquea el saldo. Las órdenes de fabricación y las ventas descontarán stock por ahí en las etapas siguientes; por ahora la bodega no habla con Odoo.
 
+## Ventas
+
+Con `MODO_VENTAS=propio` las cotizaciones y ventas viven en la base del ERP (Paso 3, etapa 2) y no en Odoo:
+
+- El **Cotizador** guarda y edita en la tabla `ventas` (número S10001 en adelante, para no confundirse con las ventas de Odoo). Los clientes se buscan y crean en los contactos del ERP. Los abonos y la configuración de precios quedan en Postgres; la configuración se lee de Firebase solo hasta guardarla una vez desde Configuración.
+- Al **confirmar**, la venta queda confirmada en el ERP. Mientras `MODO_FABRICACION=odoo`, las órdenes de fabricación se siguen creando en Odoo con el número de la venta como origen; si Odoo no está, se avisa y la venta queda confirmada igual.
+- `/ventas` lista las ventas con su saldo. La ficha muestra líneas, totales, abonos, adjuntos, historial y el folio de la **factura del SII** (se emite en el portal del SII y aquí solo se anota). Estados: cotización, enviada, confirmada, en fabricación, lista para entrega, entregada y cancelada.
+- **Ventanas desde WinPerfil** (`/ventas/winperfil`): se sube el presupuesto PDF y el ERP lee las ventanas, medidas, vidrios, precios y totales, propone el cliente y si es PVC o aluminio, y crea la cotización con el PDF adjunto. Estas ventas aparecen en Fabricación de obras del Cotizador para cargar las medidas de los termopaneles.
+- Las ventas hechas desde una oportunidad del CRM quedan enlazadas a ella (botones de Cotizaciones y *Ventanas (WinPerfil)*).
+
+Los reportes y las reposiciones del Cotizador siguen leyendo Odoo hasta la etapa 5.
+
 ## Roles
 
 | Rol | Puede |
 | --- | --- |
 | Administración | Todo, incluida la página Usuarios |
-| Vendedor | CRM (todas las oportunidades); Cotizador; ver existencias de bodega; ver y editar clientes y proveedores; ver productos |
+| Vendedor | CRM (todas las oportunidades); Ventas; Cotizador; ver existencias de bodega; ver y editar clientes y proveedores; ver productos |
 | Bodega | Bodega (entradas, salidas, traspasos, mermas y conteos); ver y editar clientes, proveedores y productos |
 | Taller | Cotizador (fabricación de obras, reposiciones); ver existencias de bodega; ver clientes y productos |
 | Técnico en terreno | Ver clientes y productos |
@@ -102,8 +114,9 @@ Las reglas de acceso por sección están en `lib/roles.ts` (las aplica `proxy.ts
 - `app/cotizador/`, `app/actions/cotizador/` y `lib/cotizador/`: Cotizador (cálculos, PDF, conexión con Odoo y Firebase); `lib/cotizador/sesion.ts` enlaza el usuario del ERP con el de Odoo
 - `app/talleres/` y `app/api/talleres/odoo/`: Talleres (páginas, estado del operario y puente con Odoo)
 - `lib/odoo.ts`: cliente JSON-RPC de Odoo con el usuario de API
-- `lib/db/`: conexión a la base y esquema por módulo en `lib/db/schema/` (`base`, `crm`, `chatter`, `bodega`); migraciones en `drizzle/`
+- `lib/db/`: conexión a la base y esquema por módulo en `lib/db/schema/` (`base`, `crm`, `chatter`, `bodega`, `ventas`); migraciones en `drizzle/`
 - `app/components/chatter/` y `lib/chatter/`: chatter compartido por todos los módulos (notas, actividades programadas e historial de cambios); hoy en oportunidades y contactos. `/crm/actividades` lista las actividades pendientes de cada usuario
+- `app/ventas/`, `app/actions/ventas/` y `lib/ventas/`: Ventas propias (`servicio.ts` imita a `sale.order` para el Cotizador; `winperfil.ts` lee el presupuesto PDF; `modo.ts` es el interruptor MODO_VENTAS)
 - `app/bodega/`, `app/actions/bodega.ts` y `lib/bodega/`: Bodega (existencias, movimientos y conteo)
 - `lib/session.ts`, `lib/auth/`, `lib/roles.ts`: sesión, contraseñas y permisos
 - `scripts/`: `crear-admin`, `importar-odoo`, `importar-sodival`, `semilla-crm` y `semilla-bodega`

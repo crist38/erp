@@ -10,6 +10,7 @@ import {
   serverTimestamp,
   setDoc,
 } from 'firebase/firestore';
+import { leerAbonosVenta, guardarAbonosVenta } from '@/app/actions/ventas/cotizador';
 import { db } from './firebase';
 import { leerAbonos, type Abono } from './abonos';
 
@@ -193,6 +194,9 @@ export async function listarCotizacionesFirestore(porColeccion = 30): Promise<Co
  * así que se guardan en Firestore en `abonos_odoo/{id de la orden}`.
  */
 export async function leerAbonosOdoo(orderId: number | string): Promise<Abono[]> {
+  // Ventas propias del ERP: los abonos están en Postgres
+  const propios = await leerAbonosVenta(Number(orderId)).catch(() => null);
+  if (propios) return propios;
   if (!firebaseConfigurado()) return [];
   try {
     const snap = await getDoc(doc(db, 'abonos_odoo', String(orderId)));
@@ -208,6 +212,8 @@ export async function guardarAbonosOdoo(
   orderName: string | undefined,
   abonos: Abono[]
 ): Promise<{ exito: boolean; error?: string }> {
+  const propios = await guardarAbonosVenta(Number(orderId), abonos).catch((e) => ({ exito: false, error: String(e?.message || e) }));
+  if (propios) return propios;
   if (!firebaseConfigurado()) {
     return { exito: false, error: 'Firebase no está configurado (faltan las variables NEXT_PUBLIC_FIREBASE_*).' };
   }

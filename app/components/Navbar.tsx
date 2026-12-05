@@ -3,13 +3,14 @@
 import { useState } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { Home, Users, Package, UserCog, LogOut, Menu, X, KanbanSquare, Calculator, Factory, Warehouse } from 'lucide-react'
+import { Home, Users, Package, UserCog, LogOut, Menu, X, KanbanSquare, Calculator, Factory, Warehouse, ShoppingCart } from 'lucide-react'
 import { logout } from '@/app/actions/auth'
 import { puedeAcceder, ROL_LABELS, type Rol } from '@/lib/roles'
 
 const ITEMS = [
   { href: '/', label: 'Inicio', icon: Home },
   { href: '/crm', label: 'CRM', icon: KanbanSquare },
+  { href: '/ventas', label: 'Ventas', icon: ShoppingCart },
   { href: '/cotizador', label: 'Cotizador', icon: Calculator },
   { href: '/talleres', label: 'Talleres', icon: Factory },
   { href: '/bodega', label: 'Bodega', icon: Warehouse },

@@ -2,7 +2,14 @@
 
 import { odooCustomers, OdooCustomer, CustomerInput } from '@/lib/cotizador/odoo-customers';
 import { odooSales, SaleOrderLineInput, TermopanelItemData, MonoliticoItemData, OrderSearchParams, getGlassOdooName, getEscuadraName } from '@/lib/cotizador/odoo-sales';
-import { getSession } from '@/lib/cotizador/sesion';
+import { getSesionVentas, odooConfigurado, type SesionCotizador } from '@/lib/cotizador/sesion';
+import { eq } from 'drizzle-orm';
+import { getDb, schema } from '@/lib/db';
+import type { TipoVenta } from '@/lib/db/schema';
+import { modoFabricacion, ventasPropias } from '@/lib/ventas/modo';
+import * as propias from '@/lib/ventas/servicio';
+import { buscarClientes, leerCliente, obtenerOCrearCliente } from '@/lib/ventas/clientes';
+import { avisarVentaCrm } from '@/lib/ventas/crm';
 import { odoo } from '@/lib/odoo';
 import { odooPurchases } from '@/lib/cotizador/odoo-purchases';
 import { calcularInsumosCompra } from '@/lib/cotizador/calculos/termopanel';
@@ -86,11 +93,61 @@ async function _crearComprasTermopanel(items: any[], originName: string, userId?
   }
 }
 
+// ─── Ventas propias (MODO_VENTAS=propio) ─────────────────────────────────────
+
+const AVISO_SIN_ODOO = 'La venta quedó confirmada en el ERP. Las órdenes de fabricación no se crearon porque Odoo no está disponible.';
+
+/**
+ * Crea las órdenes de fabricación de una venta propia confirmada.
+ * Hasta la etapa 3 (MODO_FABRICACION=propio) se siguen creando en Odoo, con el número
+ * de la venta del ERP como origen. Si Odoo no está, la venta queda confirmada igual y se avisa.
+ */
+async function fabricarVentaPropia(
+  venta: { id: number; name: string },
+  tipo: 'termopanel' | 'monolitico',
+  lineas: SaleOrderLineInput[],
+  rawItems: any[],
+  clientName: string,
+  session: SesionCotizador
+): Promise<string | undefined> {
+  if (modoFabricacion() === 'propio') return undefined; // Etapa 3: las órdenes se crean en el ERP
+  if (!odooConfigurado() || !session.uid) return AVISO_SIN_ODOO;
+  const productId = parseInt(
+    (tipo === 'monolitico' ? process.env.ODOO_MONOLITIC_PRODUCT_ID : undefined) || process.env.ODOO_DEFAULT_PRODUCT_ID || '17983'
+  );
+  const lineasOdoo = lineas.filter(l => !l.is_note).map(l => ({ ...l, product_id: productId }));
+  try {
+    if (tipo === 'monolitico') {
+      await odooSales.createMonoliticManufacturingOrders(venta.id, lineasOdoo, rawItems, clientName, venta.name);
+    } else {
+      await odooSales.createManufacturingOrders(venta.id, lineasOdoo, rawItems, clientName, venta.name, true);
+      await _crearComprasTermopanel(rawItems, venta.name, session.uid);
+    }
+    return undefined;
+  } catch (err: any) {
+    console.error('Error al crear en Odoo las órdenes de fabricación de una venta propia:', err);
+    return `La venta quedó confirmada en el ERP, pero las órdenes de fabricación no se pudieron crear en Odoo: ${err?.message || err}`;
+  }
+}
+
+/** Cliente de la cotización: el elegido, o uno buscado o creado por RUT o nombre. */
+async function clienteDeCotizacion(data: { clientId?: number; clientName: string; clientRut?: string }): Promise<number> {
+  if (data.clientId) return data.clientId;
+  const datos = { name: data.clientName || 'Cliente sin nombre', vat: data.clientRut || undefined };
+  return ventasPropias() ? obtenerOCrearCliente(datos) : odooCustomers.getOrCreateCustomer(datos);
+}
+
+/** Ítem del cotizador tal como se guarda en venta_lineas.detalle (sin id ni campos de pantalla). */
+function detalleItem(item: any) {
+  const { id: _id, ...resto } = item ?? {};
+  return resto;
+}
+
 export async function buscarClientesOdoo(query: string): Promise<{ exito: boolean; data?: OdooCustomer[]; error?: string }> {
   try {
-    const session = await getSession();
+    const session = await getSesionVentas();
     if (!session) return { exito: false, error: 'No autorizado' };
-    const clientes = await odooCustomers.searchCustomer(query);
+    const clientes = ventasPropias() ? await buscarClientes(query) : await odooCustomers.searchCustomer(query);
     return { exito: true, data: clientes };
   } catch (error: any) {
     return { exito: false, error: error.message || 'Error al buscar clientes' };
@@ -99,9 +156,9 @@ export async function buscarClientesOdoo(query: string): Promise<{ exito: boolea
 
 export async function crearClienteOdoo(data: CustomerInput): Promise<{ exito: boolean; id?: number; error?: string }> {
   try {
-    const session = await getSession();
+    const session = await getSesionVentas();
     if (!session) return { exito: false, error: 'No autorizado' };
-    const clientId = await odooCustomers.getOrCreateCustomer(data);
+    const clientId = ventasPropias() ? await obtenerOCrearCliente(data) : await odooCustomers.getOrCreateCustomer(data);
     return { exito: true, id: clientId };
   } catch (error: any) {
     return { exito: false, error: error.message || 'Error al crear cliente' };
@@ -120,22 +177,16 @@ export async function guardarCotizacionEnOdoo(data: {
   autoConfirm?: boolean;
 }) {
   try {
-    const session = await getSession();
+    const session = await getSesionVentas();
     if (!session) return { exito: false, error: 'No autorizado' };
 
     if (!data.clientName && !data.clientId) {
       return { exito: false, error: 'El nombre del cliente es obligatorio' };
     }
 
-    // 1. Obtener o crear cliente en Odoo
-    let clienteId = data.clientId;
-    if (!clienteId) {
-      clienteId = await odooCustomers.getOrCreateCustomer({
-        name: data.clientName || 'Cliente sin nombre',
-        vat: data.clientRut || undefined,
-      });
-    }
-    
+    // 1. Obtener o crear el cliente (en Odoo o en los contactos del ERP)
+    const clienteId = await clienteDeCotizacion(data);
+
     const genericProductId = parseInt(process.env.ODOO_DEFAULT_PRODUCT_ID || '17983');
     if (!genericProductId) {
       return { exito: false, error: 'Variable de entorno ODOO_DEFAULT_PRODUCT_ID no configurada en el servidor.' };
@@ -237,6 +288,19 @@ export async function guardarCotizacionEnOdoo(data: {
 
     const userId = session.uid;
     const autoConfirm = data.autoConfirm !== undefined ? data.autoConfirm : false;
+
+    if (ventasPropias()) {
+      const tipo: TipoVenta = data.items.some((i: any) => i.conForma) ? 'formas' : 'termopaneles';
+      const venta = await propias.crearVenta({
+        tipo, clienteId, vendedorId: session.usuarioId, obra: data.obra, fechaEntrega: data.fechaEntrega,
+        lineas, detalles: data.items.map(detalleItem), confirmar: autoConfirm,
+      }, session.usuarioId);
+      const aviso = autoConfirm
+        ? await fabricarVentaPropia(venta, 'termopanel', lineas, rawItems, data.clientName, session)
+        : undefined;
+      return { exito: true, cotizacionId: venta.id, cotizacionName: venta.name, aviso };
+    }
+
     const odooQuote = await odooSales.createQuote(clienteId, lineas, rawItems, autoConfirm, data.clientName, userId, finalNote);
 
     if (autoConfirm) {
@@ -261,20 +325,14 @@ export async function guardarCotizacionMonoliticoEnOdoo(data: {
   totalNeto: number;
 }) {
   try {
-    const session = await getSession();
+    const session = await getSesionVentas();
     if (!session) return { exito: false, error: 'No autorizado' };
 
     if (!data.clientName && !data.clientId) {
       return { exito: false, error: 'El nombre del cliente es obligatorio' };
     }
 
-    let clienteId = data.clientId;
-    if (!clienteId) {
-      clienteId = await odooCustomers.getOrCreateCustomer({
-        name: data.clientName || 'Cliente sin nombre',
-        vat: data.clientRut || undefined,
-      });
-    }
+    const clienteId = await clienteDeCotizacion(data);
 
     const monoliticoProductIdStr = process.env.ODOO_MONOLITIC_PRODUCT_ID || process.env.ODOO_DEFAULT_PRODUCT_ID || '17983';
     const monoliticoProductId = parseInt(monoliticoProductIdStr);
@@ -321,6 +379,13 @@ export async function guardarCotizacionMonoliticoEnOdoo(data: {
     }
 
     const userId = session.uid;
+    if (ventasPropias()) {
+      const venta = await propias.crearVenta({
+        tipo: 'monoliticos', clienteId, vendedorId: session.usuarioId, obra: data.obra, fechaEntrega: data.fechaEntrega,
+        lineas, detalles: data.items.map(detalleItem),
+      }, session.usuarioId);
+      return { exito: true, cotizacionId: venta.id, cotizacionName: venta.name };
+    }
     const odooQuote = await odooSales.createMonoliticQuote(clienteId, lineas, rawItems, false, data.clientName, userId, finalNote);
     return { exito: true, cotizacionId: odooQuote.id, cotizacionName: odooQuote.name };
   } catch (error: any) {
@@ -338,9 +403,9 @@ export async function listarCotizacionesOdoo(params: OrderSearchParams = {}): Pr
   error?: string;
 }> {
   try {
-    const session = await getSession();
+    const session = await getSesionVentas();
     if (!session) return { exito: false, error: 'No autorizado' };
-    const result = await odooSales.getOrders(params);
+    const result = ventasPropias() ? await propias.listarVentas(params) : await odooSales.getOrders(params);
     return { exito: true, orders: result.orders, total: result.total };
   } catch (error: any) {
     console.error('Error al listar cotizaciones Odoo:', error);
@@ -354,9 +419,9 @@ export async function obtenerDetalleCotizacion(orderId: number): Promise<{
   error?: string;
 }> {
   try {
-    const session = await getSession();
+    const session = await getSesionVentas();
     if (!session) return { exito: false, error: 'No autorizado' };
-    const order = await odooSales.getOrderDetail(orderId);
+    const order = ventasPropias() ? await propias.detalleVenta(orderId) : await odooSales.getOrderDetail(orderId);
     if (!order) return { exito: false, error: 'Orden no encontrada' };
     return { exito: true, order };
   } catch (error: any) {
@@ -377,9 +442,10 @@ export async function actualizarLineaCotizacion(
   }
 ): Promise<{ exito: boolean; error?: string }> {
   try {
-    const session = await getSession();
+    const session = await getSesionVentas();
     if (!session) return { exito: false, error: 'No autorizado' };
-    await odooSales.updateOrderLine(lineId, data);
+    if (ventasPropias()) await propias.actualizarLinea(lineId, data);
+    else await odooSales.updateOrderLine(lineId, data);
     return { exito: true };
   } catch (error: any) {
     console.error('Error al actualizar línea de cotización:', error);
@@ -389,9 +455,14 @@ export async function actualizarLineaCotizacion(
 
 export async function cancelarCotizacion(orderId: number): Promise<{ exito: boolean; error?: string }> {
   try {
-    const session = await getSession();
+    const session = await getSesionVentas();
     if (!session) return { exito: false, error: 'No autorizado' };
-    await odooSales.cancelOrder(orderId);
+    if (ventasPropias()) {
+      await propias.cambiarEstado(orderId, 'cancelada', session.usuarioId, ['borrador', 'enviada', 'confirmada']);
+      await avisarVentaCrm(orderId);
+    } else {
+      await odooSales.cancelOrder(orderId);
+    }
     return { exito: true };
   } catch (error: any) {
     console.error('Error al cancelar cotización:', error);
@@ -647,13 +718,14 @@ function parseMonoliticoLine(name: string, idx: number, line?: any): MonoliticoI
  */
 export async function confirmarCotizacionOdoo(
   orderId: number
-): Promise<{ exito: boolean; error?: string }> {
+): Promise<{ exito: boolean; aviso?: string; error?: string }> {
   try {
-    const session = await getSession();
+    const session = await getSesionVentas();
     if (!session) return { exito: false, error: 'No autorizado' };
 
     // 1. Obtener detalle completo de la orden
-    const order = await odooSales.getOrderDetail(orderId);
+    const propia = ventasPropias();
+    const order = propia ? await propias.detalleVenta(orderId) : await odooSales.getOrderDetail(orderId);
     if (!order) return { exito: false, error: 'Orden no encontrada' };
     if (order.state !== 'draft') {
       return { exito: false, error: `La orden ya está en estado "${order.state}" y no puede confirmarse desde aquí.` };
@@ -666,8 +738,13 @@ export async function confirmarCotizacionOdoo(
       l => !l.display_type && l.product_id && l.product_uom_qty > 0
     );
 
-    // 3. Confirmar la orden en Odoo
-    await odooSales.confirmOrder(orderId);
+    // 3. Confirmar la orden (en Odoo o en el ERP)
+    if (propia) {
+      await propias.cambiarEstado(orderId, 'confirmada', session.usuarioId, ['borrador', 'enviada']);
+      await avisarVentaCrm(orderId);
+    } else {
+      await odooSales.confirmOrder(orderId);
+    }
 
     // Si no hay líneas parseables, confirmamos sin crear OTs
     if (productOrderLines.length === 0) {
@@ -687,6 +764,16 @@ export async function confirmarCotizacionOdoo(
     }));
 
     // 6. Parsear y crear órdenes de fabricación y trabajo según el tipo
+    if (propia) {
+      const rawItems = isMonolitico
+        ? productOrderLines.map((line, i) => parseMonoliticoLine(line.name, i))
+        : productOrderLines.map((line, i) => parseTermopanelLine(line.name, i));
+      const aviso = await fabricarVentaPropia(
+        { id: orderId, name: order.name }, isMonolitico ? 'monolitico' : 'termopanel', lines, rawItems, clientName, session
+      );
+      return { exito: true, aviso };
+    }
+
     if (isMonolitico) {
       const rawItems: MonoliticoItemData[] = productOrderLines.map((line, i) =>
         parseMonoliticoLine(line.name, i)
@@ -714,9 +801,15 @@ export async function actualizarClienteCotizacion(
   partnerId: number
 ): Promise<{ exito: boolean; error?: string }> {
   try {
-    const session = await getSession();
+    const session = await getSesionVentas();
     if (!session) return { exito: false, error: 'No autorizado' };
 
+    if (ventasPropias()) {
+      const r = await getDb().update(schema.ventas).set({ clienteId: partnerId, actualizadoEn: new Date() })
+        .where(eq(schema.ventas.id, orderId)).returning({ id: schema.ventas.id });
+      if (!r.length) return { exito: false, error: 'Cotización no encontrada' };
+      return { exito: true };
+    }
     await odoo.executeKw('sale.order', 'write', [[orderId], { partner_id: partnerId }]);
     return { exito: true };
   } catch (error: any) {
@@ -747,13 +840,14 @@ export async function obtenerCotizacionParaEditar(orderId: number): Promise<{
   error?: string;
 }> {
   try {
-    const session = await getSession();
+    const session = await getSesionVentas();
     if (!session) return { exito: false, error: 'No autorizado' };
 
-    const order = await odooSales.getOrderDetail(orderId);
+    const propia = ventasPropias();
+    const order = propia ? await propias.detalleVenta(orderId) : await odooSales.getOrderDetail(orderId);
     if (!order) return { exito: false, error: 'Cotización no encontrada' };
 
-    if (order.state !== 'draft') {
+    if (order.state !== 'draft' && !(propia && order.state === 'sent')) {
       return { exito: false, error: 'Solo se pueden editar cotizaciones en estado borrador.' };
     }
 
@@ -764,7 +858,9 @@ export async function obtenerCotizacionParaEditar(orderId: number): Promise<{
     const clientName = Array.isArray(order.partner_id) ? order.partner_id[1] : '';
     const clientId = Array.isArray(order.partner_id) ? order.partner_id[0] : undefined;
     let clientRut = '';
-    if (clientId) {
+    if (clientId && propia) {
+      clientRut = String((await leerCliente(clientId))?.vat || '');
+    } else if (clientId) {
       try {
         const partners = await odoo.executeKw('res.partner', 'read', [[clientId]], { fields: ['vat'] });
         if (partners && partners.length > 0 && partners[0].vat) {
@@ -808,6 +904,25 @@ export async function obtenerCotizacionParaEditar(orderId: number): Promise<{
       tipo = 'monolitico';
     } else if (isFormas) {
       tipo = 'formas';
+    }
+
+    // Ventas propias: el ítem del cotizador está guardado tal cual en cada línea
+    if (propia) {
+      const detalles = await getDb().select({ detalle: schema.ventaLineas.detalle, subtotal: schema.ventaLineas.subtotal })
+        .from(schema.ventaLineas).where(eq(schema.ventaLineas.ventaId, orderId)).orderBy(schema.ventaLineas.secuencia);
+      if (detalles.length && detalles.every(d => d.detalle && typeof d.detalle === 'object')) {
+        const tipoVenta = (order as { tipo?: TipoVenta }).tipo;
+        return {
+          exito: true,
+          tipo: tipoVenta === 'monoliticos' ? 'monolitico' : tipoVenta === 'formas' ? 'formas' : 'termopanel',
+          clientName, clientRut, clientId, obra, fechaEntrega, budgetName,
+          items: detalles.map(d => {
+            const item = d.detalle as Record<string, any>;
+            const qty = Number(item.cantidad) || 1;
+            return { ...item, id: Math.random().toString(36).substring(2, 15), precioUnitario: Math.round(Number(d.subtotal) / qty) };
+          }),
+        };
+      }
     }
 
     // Parse items
@@ -866,19 +981,13 @@ export async function actualizarCotizacionEnOdoo(data: {
   totalNeto: number;
   isMonolitico?: boolean;
   autoConfirm?: boolean;
-}): Promise<{ exito: boolean; cotizacionName?: string; error?: string }> {
+}): Promise<{ exito: boolean; cotizacionName?: string; aviso?: string; error?: string }> {
   try {
-    const session = await getSession();
+    const session = await getSesionVentas();
     if (!session) return { exito: false, error: 'No autorizado' };
 
-    // 1. Obtener o crear cliente en Odoo
-    let clienteId = data.clientId;
-    if (!clienteId) {
-      clienteId = await odooCustomers.getOrCreateCustomer({
-        name: data.clientName || 'Cliente sin nombre',
-        vat: data.clientRut || undefined,
-      });
-    }
+    // 1. Obtener o crear el cliente (en Odoo o en los contactos del ERP)
+    const clienteId = await clienteDeCotizacion(data);
 
     // 2. Preparar las nuevas líneas de cotización
     const defaultProductId = parseInt(process.env.ODOO_DEFAULT_PRODUCT_ID || '17983');
@@ -949,6 +1058,32 @@ export async function actualizarCotizacionEnOdoo(data: {
         x_studio_alto_m: altoM,
       };
     });
+
+    if (ventasPropias()) {
+      const venta = await propias.reemplazarVenta(data.orderId, {
+        clienteId, obra: data.obra, fechaEntrega: data.fechaEntrega, lineas,
+        detalles: data.items.map(detalleItem), confirmar: !!data.autoConfirm,
+      }, session.usuarioId);
+      await avisarVentaCrm(data.orderId);
+      let aviso: string | undefined;
+      if (data.autoConfirm) {
+        const rawItems = data.isMonolitico
+          ? data.items.map((item, index) => ({
+              label: item.label || `V${index + 1}`, cantidad: item.cantidad, ancho: item.ancho, alto: item.alto,
+              cristal: { tipo: item.cristal.tipo, espesor: item.cristal.espesor }, descuento: item.descuento || 0,
+            }))
+          : data.items.map((item, index) => ({
+              label: item.label || `V${index + 1}`, cantidad: item.cantidad, ancho: item.ancho, alto: item.alto,
+              cristal1: item.cristal1, cristal2: item.cristal2, separador: item.separador,
+              pulido: item.pulido, micropersiana: item.micropersiana, palillaje: item.palillaje,
+              palillajeColor: item.palillajeColor || 'Blanco', palillajeHorizontales: item.palillajeHorizontales || 0,
+              palillajeVerticales: item.palillajeVerticales || 0, conForma: item.conForma || false,
+              tipoFigura: item.tipoFigura || 'triangulo', medidasFigura: item.medidasFigura || { a: 0, b: 0 },
+            }));
+        aviso = await fabricarVentaPropia(venta, data.isMonolitico ? 'monolitico' : 'termopanel', lineas, rawItems, data.clientName, session);
+      }
+      return { exito: true, cotizacionName: venta.name, aviso };
+    }
 
     // 3. Ejecutar la actualización en Odoo
     const orderLinesTuples = [

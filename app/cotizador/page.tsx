@@ -13,6 +13,7 @@ import { CORTE_IMPORT_KEY, GrupoCorte, PiezaCorte, CorteImport } from '@/lib/cot
 import { guardarCotizacionEnOdoo, obtenerCotizacionParaEditar, actualizarCotizacionEnOdoo } from '@/app/actions/cotizador/odoo';
 import { guardarCotizacionFirestore, esErrorSinSesion, esIdFirestore, leerAbonosOdoo, guardarAbonosOdoo } from '@/lib/cotizador/cotizacionesFirestore';
 import { useEnlaceCrm, BannerCrm } from '@/app/cotizador/_components/EnlaceCrm';
+import { useDestinoVentas } from '@/app/cotizador/_components/useDestinoVentas';
 import { ClientSelector } from '@/app/cotizador/_components/ClientSelector';
 import { refsFueraDeNorma, confirmarFueraDeNorma } from '@/lib/cotizador/utils/norma';
 import { Abono, MEDIOS_PAGO, nuevoAbono, leerAbonos, totalAbonado, abonosValidos, dibujarAbonosPDF } from '@/lib/cotizador/abonos';
@@ -85,6 +86,7 @@ function CotizadorTermopanelContent() {
   const router = useRouter();
 
   // Enlace con el CRM del ERP: precarga el cliente cuando se abre desde una oportunidad
+  const destinoVentas = useDestinoVentas();
   const enlaceCrm = useEnlaceCrm(editId, ({ cliente, rut, obra }) => {
     if (cliente) setClientName(cliente);
     if (rut) setClientRut(rut);
@@ -530,18 +532,19 @@ function CotizadorTermopanelContent() {
           alert(`✅ Cotización ${odooRes.cotizacionName} guardada en Firebase (Odoo no está disponible). A continuación se descargará${isConfirm ? 'n los PDFs' : ' el Presupuesto PDF'}.`);
         } else if (isOdooId) {
           if (isConfirm) {
-            alert(`✅ ¡Listo! Cotización ${odooRes.cotizacionName} confirmada en Odoo con sus órdenes de fabricación. A continuación se descargarán los PDFs.`);
+            alert(`✅ ¡Listo! Cotización ${odooRes.cotizacionName} confirmada en ${destinoVentas}${(odooRes as { aviso?: string }).aviso ? '' : ' con sus órdenes de fabricación'}. A continuación se descargarán los PDFs.`);
           } else {
-            alert(`✅ ¡Listo! Cotización ${odooRes.cotizacionName} actualizada como borrador en Odoo. A continuación se descargará el Presupuesto PDF.`);
+            alert(`✅ ¡Listo! Cotización ${odooRes.cotizacionName} actualizada como borrador en ${destinoVentas}. A continuación se descargará el Presupuesto PDF.`);
           }
         } else {
           if (isConfirm) {
-            alert(`✅ ¡Listo! Orden de venta ${odooRes.cotizacionName} confirmada en Odoo con sus órdenes de fabricación. A continuación se descargarán los PDFs.`);
+            alert(`✅ ¡Listo! Orden de venta ${odooRes.cotizacionName} confirmada en ${destinoVentas}${(odooRes as { aviso?: string }).aviso ? '' : ' con sus órdenes de fabricación'}. A continuación se descargarán los PDFs.`);
           } else {
-            alert(`✅ ¡Listo! Cotización ${odooRes.cotizacionName} guardada como borrador en Odoo. A continuación se descargará el Presupuesto PDF.`);
+            alert(`✅ ¡Listo! Cotización ${odooRes.cotizacionName} guardada como borrador en ${destinoVentas}. A continuación se descargará el Presupuesto PDF.`);
           }
         }
         
+        if ((odooRes as { aviso?: string }).aviso) alert(`⚠️ ${(odooRes as { aviso?: string }).aviso}`);
         const finalBudgetName = odooRes.cotizacionName || 'Borrador';
         setBudgetName(finalBudgetName);
 
@@ -587,7 +590,7 @@ function CotizadorTermopanelContent() {
           router.push('/cotizador/cotizaciones');
         }
       } else {
-        alert(`Error desde ${enFirebase ? 'Firebase' : 'Odoo'}: ${odooRes.error}`);
+        alert(`Error desde ${enFirebase ? 'Firebase' : destinoVentas}: ${odooRes.error}`);
       }
     } catch (error) {
       console.error(error);
@@ -1093,7 +1096,7 @@ function CotizadorTermopanelContent() {
                 : 'bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700'
             }`}
             disabled={isSyncingOdoo || items.length === 0}
-            title="Guardar la cotización en Odoo y generar PDF del Presupuesto"
+            title={`Guardar la cotización en ${destinoVentas} y generar PDF del Presupuesto`}
           >
             <Cloud size={16} className={isSyncingOdoo ? 'animate-spin' : ''} />
             {isSyncingOdoo && editId ? 'Actualizando...' : (isSyncingOdoo ? 'Guardando...' : (editId ? 'Actualizar Cotización / PDF' : 'Guardar Cotización / Presupuesto PDF'))}

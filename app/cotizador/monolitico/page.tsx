@@ -12,6 +12,7 @@ import { Printer, Plus, Trash2, Cloud, ClipboardList, ArrowLeft } from 'lucide-r
 import { guardarCotizacionMonoliticoEnOdoo, obtenerCotizacionParaEditar, actualizarCotizacionEnOdoo } from '@/app/actions/cotizador/odoo';
 import { guardarCotizacionFirestore, esErrorSinSesion, esIdFirestore } from '@/lib/cotizador/cotizacionesFirestore';
 import { useEnlaceCrm, BannerCrm } from '@/app/cotizador/_components/EnlaceCrm';
+import { useDestinoVentas } from '@/app/cotizador/_components/useDestinoVentas';
 import { ClientSelector } from '@/app/cotizador/_components/ClientSelector';
 
 function CotizadorMonoliticoContent() {
@@ -50,6 +51,7 @@ function CotizadorMonoliticoContent() {
   const router = useRouter();
 
   // Enlace con el CRM del ERP: precarga el cliente cuando se abre desde una oportunidad
+  const destinoVentas = useDestinoVentas();
   const enlaceCrm = useEnlaceCrm(editId, ({ cliente, rut, obra }) => {
     if (cliente) setClientName(cliente);
     if (rut) setClientRut(rut);
@@ -613,18 +615,19 @@ function CotizadorMonoliticoContent() {
           alert(`✅ Cotización ${response.cotizacionName} guardada en Firebase (Odoo no está disponible). A continuación se descargará${isConfirm ? 'n los PDFs' : ' el Presupuesto PDF'}.`);
         } else if (isOdooId) {
           if (isConfirm) {
-            alert(`✅ ¡Listo! Cotización ${response.cotizacionName} confirmada en Odoo con sus órdenes de fabricación. A continuación se descargarán los PDFs.`);
+            alert(`✅ ¡Listo! Cotización ${response.cotizacionName} confirmada en ${destinoVentas}${(response as { aviso?: string }).aviso ? '' : ' con sus órdenes de fabricación'}. A continuación se descargarán los PDFs.`);
           } else {
-            alert(`✅ ¡Listo! Cotización ${response.cotizacionName} actualizada como borrador en Odoo. A continuación se descargará el Presupuesto PDF.`);
+            alert(`✅ ¡Listo! Cotización ${response.cotizacionName} actualizada como borrador en ${destinoVentas}. A continuación se descargará el Presupuesto PDF.`);
           }
         } else {
           if (isConfirm) {
-            alert(`✅ ¡Listo! Orden de venta ${response.cotizacionName} confirmada en Odoo con sus órdenes de fabricación. A continuación se descargarán los PDFs.`);
+            alert(`✅ ¡Listo! Orden de venta ${response.cotizacionName} confirmada en ${destinoVentas}${(response as { aviso?: string }).aviso ? '' : ' con sus órdenes de fabricación'}. A continuación se descargarán los PDFs.`);
           } else {
-            alert(`✅ ¡Listo! Cotización ${response.cotizacionName} guardada como borrador en Odoo. A continuación se descargará el Presupuesto PDF.`);
+            alert(`✅ ¡Listo! Cotización ${response.cotizacionName} guardada como borrador en ${destinoVentas}. A continuación se descargará el Presupuesto PDF.`);
           }
         }
         
+        if ((response as { aviso?: string }).aviso) alert(`⚠️ ${(response as { aviso?: string }).aviso}`);
         const finalBudgetName = response.cotizacionName || 'Borrador';
         setBudgetName(finalBudgetName);
 
@@ -645,7 +648,7 @@ function CotizadorMonoliticoContent() {
           router.push('/cotizador/cotizaciones');
         }
       } else {
-        alert(`Error al guardar en ${enFirebase ? 'Firebase' : 'Odoo'}: ${response.error}`);
+        alert(`Error al guardar en ${enFirebase ? 'Firebase' : destinoVentas}: ${response.error}`);
       }
     } catch (error) {
       console.error(error);
@@ -690,7 +693,7 @@ function CotizadorMonoliticoContent() {
                 : 'bg-gradient-to-r from-[#7a5973] to-[#6b4c64] hover:from-[#6b4c64] hover:to-[#5a3b53]'
             }`}
             disabled={isSyncingOdoo}
-            title="Guardar la cotización en Odoo y generar PDF del Presupuesto"
+            title={`Guardar la cotización en ${destinoVentas} y generar PDF del Presupuesto`}
           >
             <Cloud size={16} className={isSyncingOdoo ? 'animate-spin' : ''} />
             {isSyncingOdoo && !editId ? 'Guardando...' : 'Guardar Cotización / Presupuesto PDF'}

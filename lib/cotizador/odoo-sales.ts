@@ -536,7 +536,10 @@ export class OdooSalesService {
     lines: SaleOrderLineInput[],
     rawItems: TermopanelItemData[],
     clientName = '',
-    originName?: string // Número de la venta en Odoo (ej: S00552); por defecto se usa su ID interno
+    originName?: string, // Número de la venta en Odoo (ej: S00552); por defecto se usa su ID interno
+    // Venta propia del ERP (MODO_VENTAS=propio): saleOrderId no es una venta de Odoo,
+    // así que no se publica el resumen de insumos en su historial
+    ventaErp = false
   ): Promise<number[]> {
     const productLines = lines.filter(l => !l.is_note && l.product_id && l.product_uom_qty > 0);
 
@@ -979,6 +982,7 @@ export class OdooSalesService {
       }
       const summaryBody = summaryBodyParts.join('<br/>');
 
+      if (ventaErp) return moIds;
       await odoo.executeKw('sale.order', 'message_post', [[saleOrderId]], {
         body: summaryBody,
         message_type: 'comment',
@@ -1174,7 +1178,8 @@ export class OdooSalesService {
     saleOrderId: number,
     lines: SaleOrderLineInput[],
     rawItems: MonoliticoItemData[],
-    clientName = ''
+    clientName = '',
+    originName?: string
   ): Promise<number[]> {
     const productLines = lines.filter(l => !l.is_note && l.product_id && l.product_uom_qty > 0);
     if (productLines.length === 0) return [];
@@ -1189,7 +1194,7 @@ export class OdooSalesService {
       return {
         product_id: line.product_id,
         product_qty: line.product_uom_qty,
-        origin: `S${saleOrderId}`,
+        origin: originName || `S${saleOrderId}`,
         product_description_variants: fullDesc,
         bom_id: false,
       };

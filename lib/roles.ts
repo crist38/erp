@@ -25,6 +25,7 @@ const TODOS: Rol[] = [...ROLES]
 const RUTAS: { prefijo: string; roles: Rol[] }[] = [
   { prefijo: '/admin', roles: [] },
   { prefijo: '/crm', roles: ['vendedor'] },
+  { prefijo: '/ventas', roles: ['vendedor'] },
   // Cotizador (antes crist38/Termopanel). La configuración de precios es solo de Administración.
   { prefijo: '/cotizador/configuracion', roles: [] },
   { prefijo: '/cotizador', roles: ['vendedor', 'taller'] },

@@ -36,7 +36,7 @@ export function Cotizaciones({ oportunidad, cotizaciones }: {
                 {c.url
                   ? <a href={rutaInterna(c.url)} className="text-marca hover:underline truncate">{c.numero ?? c.referencia}</a>
                   : <span className="truncate">{c.numero ?? c.referencia}</span>}
-                <span className="text-xs text-slate-400 truncate">{TIPO_COTIZACION_LABELS[c.tipo as TipoCotizacion] ?? c.tipo}</span>
+                <span className="text-xs text-slate-400 truncate">{TIPO_COTIZACION_LABELS[c.tipo as keyof typeof TIPO_COTIZACION_LABELS] ?? c.tipo}</span>
               </span>
               <span className="flex items-center gap-2 shrink-0">
                 {c.confirmada && <span className="px-1.5 py-0.5 rounded text-[11px] bg-emerald-50 text-emerald-700">Confirmada</span>}
@@ -55,6 +55,10 @@ export function Cotizaciones({ oportunidad, cotizaciones }: {
             <Plus size={13} /> {TIPO_COTIZACION_LABELS[tipo]}
           </Link>
         ))}
+        <Link href={`/ventas/winperfil?crm=${oportunidad.id}`}
+          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-medium border border-marca/40 text-marca hover:bg-marca/5">
+          <Plus size={13} /> Ventanas (WinPerfil)
+        </Link>
       </div>
     </section>
   )

@@ -2,7 +2,13 @@
 
 import { odoo } from '@/lib/odoo';
 import { odooSales, OrderSearchParams, SaleOrderLineInput, TermopanelItemData } from '@/lib/cotizador/odoo-sales';
-import { getSession } from '@/lib/cotizador/sesion';
+import { getSesionVentas, odooConfigurado } from '@/lib/cotizador/sesion';
+import { eq, inArray } from 'drizzle-orm';
+import { getDb, schema } from '@/lib/db';
+import type { TipoVenta } from '@/lib/db/schema';
+import { modoFabricacion, ventasPropias } from '@/lib/ventas/modo';
+import * as propias from '@/lib/ventas/servicio';
+import { registrarMensaje } from '@/lib/chatter/seguimiento';
 import { EnvioFabricacion, FiguraFabricacion, MedidaFabricacion, MedidasGuardadas, describirFigura, describirExtras } from '@/lib/cotizador/types/fabricacion';
 
 // Etiquetas de Odoo de las cotizaciones de obra completa (ventanas + termopaneles)
@@ -19,6 +25,25 @@ function escapeHtml(text: string) {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
+}
+
+// ─── Ventas propias (MODO_VENTAS=propio): las obras son ventas de tipo ventanas PVC o aluminio ───
+
+const TIPOS_OBRA: TipoVenta[] = ['ventanas_pvc', 'ventanas_aluminio'];
+const TALLER_DE_TIPO: Partial<Record<TipoVenta, string>> = { ventanas_pvc: PVC_TAG_NAME, ventanas_aluminio: ALUMINIO_TAG_NAME };
+const ERROR_NO_OBRA = 'La venta no es de ventanas PVC ni de aluminio.';
+
+async function ventaObra(id: number) {
+  const [v] = await getDb().select().from(schema.ventas).where(eq(schema.ventas.id, id)).limit(1);
+  return v && TIPOS_OBRA.includes(v.tipo) ? v : null;
+}
+
+function medidasDeVenta(valor: unknown): MedidasGuardadas | null {
+  return valor && typeof valor === 'object' && Array.isArray((valor as MedidasGuardadas).items) ? (valor as MedidasGuardadas) : null;
+}
+
+async function escribirMedidasVenta(id: number, contenido: MedidasGuardadas) {
+  await getDb().update(schema.ventas).set({ medidasFabricacion: contenido, actualizadoEn: new Date() }).where(eq(schema.ventas.id, id));
 }
 
 // Etiquetas de taller que existen en Odoo, con su ID
@@ -161,8 +186,20 @@ export async function listarCotizacionesFabricacion(params: OrderSearchParams = 
   error?: string;
 }> {
   try {
-    const session = await getSession();
+    const session = await getSesionVentas();
     if (!session) return { exito: false, error: 'No autorizado' };
+
+    if (ventasPropias()) {
+      const r = await propias.listarVentas({ ...params, tipos: TIPOS_OBRA });
+      const ids = r.orders.map(o => o.id);
+      const conMedidas = new Set(ids.length
+        ? (await getDb().select({ id: schema.ventas.id, m: schema.ventas.medidasFabricacion }).from(schema.ventas)
+            .where(inArray(schema.ventas.id, ids)))
+            .filter(x => medidasDeVenta(x.m)).map(x => x.id)
+        : []);
+      const orders = r.orders.map(o => ({ ...o, taller: TALLER_DE_TIPO[o.tipo] ?? null, tieneMedidas: conMedidas.has(o.id) }));
+      return { exito: true, orders, total: r.total };
+    }
 
     const etiquetas = await etiquetasTaller();
     if (etiquetas.length === 0) return { exito: false, error: `No existe la etiqueta ${TALLER_TAGS_TEXTO} en Odoo.` };
@@ -203,8 +240,14 @@ export async function obtenerMedidasFabricacion(orderId: number): Promise<{
   error?: string;
 }> {
   try {
-    const session = await getSession();
+    const session = await getSesionVentas();
     if (!session) return { exito: false, error: 'No autorizado' };
+    if (ventasPropias()) {
+      const v = await ventaObra(orderId);
+      if (!v) return { exito: false, error: ERROR_NO_OBRA };
+      const order = await propias.detalleVenta(orderId);
+      return { exito: true, order: { ...order, taller: TALLER_DE_TIPO[v.tipo] }, medidas: medidasDeVenta(v.medidasFabricacion) ?? { items: [] } };
+    }
     const taller = await tallerDeCotizacion(orderId);
     if (!taller) {
       return { exito: false, error: `La cotización no tiene la etiqueta ${TALLER_TAGS_TEXTO}.` };
@@ -231,9 +274,11 @@ export async function guardarMedidasFabricacion(
   items: MedidaFabricacion[]
 ): Promise<{ exito: boolean; aviso?: string; error?: string }> {
   try {
-    const session = await getSession();
+    const session = await getSesionVentas();
     if (!session) return { exito: false, error: 'No autorizado' };
-    if (!(await tallerDeCotizacion(orderId))) {
+    const propia = ventasPropias() ? await ventaObra(orderId) : null;
+    if (ventasPropias() && !propia) return { exito: false, error: ERROR_NO_OBRA };
+    if (!propia && !(await tallerDeCotizacion(orderId))) {
       return { exito: false, error: `La cotización no tiene la etiqueta ${TALLER_TAGS_TEXTO}.` };
     }
 
@@ -242,6 +287,20 @@ export async function guardarMedidasFabricacion(
     const incompleta = medidas.find(m => m.ancho <= 0 || m.alto <= 0);
     if (incompleta) {
       return { exito: false, error: `La medida de "${incompleta.ref}" no tiene ancho y alto válidos.` };
+    }
+
+    if (propia) {
+      const anterior = medidasDeVenta(propia.medidasFabricacion);
+      await escribirMedidasVenta(orderId, {
+        items: medidas, updatedAt: new Date().toISOString(), updatedBy: session.email,
+        ...(anterior?.fabricacion && { fabricacion: anterior.fabricacion }),
+      });
+      const unidades = medidas.reduce((s, m) => s + m.cantidad, 0);
+      await registrarMensaje(getDb(), {
+        modelo: 'venta', registroId: orderId, tipo: 'sistema', autorId: session.usuarioId,
+        cuerpo: `Medidas de termopaneles para fabricación guardadas: ${medidas.length} posiciones, ${unidades} termopanel${unidades !== 1 ? 'es' : ''}`,
+      });
+      return { exito: true };
     }
 
     const guardado = await leerMedidas(orderId);
@@ -285,20 +344,34 @@ export async function enviarAFabricacion(
   reenviar = false
 ): Promise<{ exito: boolean; fabricacion?: EnvioFabricacion; aviso?: string; error?: string }> {
   try {
-    const session = await getSession();
+    const session = await getSesionVentas();
     if (!session) return { exito: false, error: 'No autorizado' };
-    if (!(await tallerDeCotizacion(orderId))) {
-      return { exito: false, error: `La cotización no tiene la etiqueta ${TALLER_TAGS_TEXTO}.` };
+    const propia = ventasPropias() ? await ventaObra(orderId) : null;
+    let order: { name: string; state: string; partner_id: [number, string] | false };
+    let guardado: { adjuntoId: number | null; medidas: MedidasGuardadas | null };
+    if (ventasPropias()) {
+      if (!propia) return { exito: false, error: ERROR_NO_OBRA };
+      if (modoFabricacion() === 'propio') {
+        return { exito: false, error: 'Las órdenes de fabricación propias llegan en la etapa 3; mientras tanto use MODO_FABRICACION=odoo.' };
+      }
+      if (!odooConfigurado()) return { exito: false, error: 'Odoo no está disponible para crear las órdenes de fabricación.' };
+      const d = await propias.detalleVenta(orderId);
+      if (!d) return { exito: false, error: 'Venta no encontrada' };
+      order = { name: d.name, state: d.state, partner_id: d.partner_id };
+      guardado = { adjuntoId: null, medidas: medidasDeVenta(propia.medidasFabricacion) };
+    } else {
+      if (!(await tallerDeCotizacion(orderId))) {
+        return { exito: false, error: `La cotización no tiene la etiqueta ${TALLER_TAGS_TEXTO}.` };
+      }
+      const orders = await odoo.executeKw('sale.order', 'read', [[orderId]], { fields: ['name', 'state', 'partner_id'] });
+      if (!orders || orders.length === 0) return { exito: false, error: 'Cotización no encontrada' };
+      order = orders[0];
+      guardado = await leerMedidas(orderId);
     }
-
-    const orders = await odoo.executeKw('sale.order', 'read', [[orderId]], { fields: ['name', 'state', 'partner_id'] });
-    if (!orders || orders.length === 0) return { exito: false, error: 'Cotización no encontrada' };
-    const order = orders[0];
     if (order.state !== 'sale' && order.state !== 'done') {
-      return { exito: false, error: 'La cotización debe estar confirmada en Odoo antes de enviarla a fabricación.' };
+      return { exito: false, error: `La cotización debe estar confirmada en ${propia ? 'el ERP' : 'Odoo'} antes de enviarla a fabricación.` };
     }
 
-    const guardado = await leerMedidas(orderId);
     const medidas = limpiarMedidas(guardado.medidas?.items ?? []);
     if (!guardado.medidas || medidas.length === 0) {
       return { exito: false, error: 'Primero adjunta las medidas a la cotización.' };
@@ -341,7 +414,7 @@ export async function enviarAFabricacion(
       }),
     }));
 
-    const moIds = await odooSales.createManufacturingOrders(orderId, lineas, rawItems, clientName, order.name);
+    const moIds = await odooSales.createManufacturingOrders(orderId, lineas, rawItems, clientName, order.name, !!propia);
 
     const fabricacion: EnvioFabricacion = {
       enviadoAt: new Date().toISOString(),
@@ -351,7 +424,12 @@ export async function enviarAFabricacion(
 
     // Las órdenes ya existen en Odoo: si falla el registro, avisar para no enviarlas dos veces
     try {
-      await escribirMedidas(orderId, guardado.adjuntoId, { ...guardado.medidas, fabricacion });
+      if (propia) {
+        await escribirMedidasVenta(orderId, { ...guardado.medidas, fabricacion });
+        if (propia.estado === 'confirmada') await propias.cambiarEstado(orderId, 'en_fabricacion', session.usuarioId);
+      } else {
+        await escribirMedidas(orderId, guardado.adjuntoId, { ...guardado.medidas, fabricacion });
+      }
     } catch (e: any) {
       console.error('Error al registrar el envío a fabricación:', e);
       return {

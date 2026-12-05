@@ -102,7 +102,8 @@ export type Origen = (typeof origenEnum.enumValues)[number]
 
 // Cotizaciones hechas en otras apps (por ahora el cotizador Termopanel) enlazadas a una oportunidad.
 // Las crea y actualiza el endpoint /api/integraciones/cotizador.
-export const sistemaCotizacionEnum = pgEnum('sistema_cotizacion', ['termopanel'])
+// termopanel: cotizador con Odoo o Firebase; erp: ventas propias (tabla ventas)
+export const sistemaCotizacionEnum = pgEnum('sistema_cotizacion', ['termopanel', 'erp'])
 
 export const crmCotizaciones = pgTable('crm_cotizaciones', {
   id: serial('id').primaryKey(),

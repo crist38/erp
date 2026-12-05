@@ -14,6 +14,7 @@ import { eq } from 'drizzle-orm'
 import { getCurrentUser } from '@/app/actions/auth'
 import { getDb, schema } from '@/lib/db'
 import { odoo } from '@/lib/odoo'
+import { ventasPropias } from '@/lib/ventas/modo'
 
 export interface SesionCotizador {
   /** uid del usuario en Odoo */
@@ -76,4 +77,16 @@ export async function getSession(): Promise<SesionCotizador | null> {
   const uid = await odooUidDeUsuario(user.uid, user.email)
   if (!uid) return null
   return { uid, email: user.email, nombre: user.nombre, usuarioId: user.uid }
+}
+
+/**
+ * Sesión para guardar cotizaciones. Con MODO_VENTAS=propio no hace falta Odoo:
+ * basta el usuario del ERP (uid queda en 0 si no está enlazado a Odoo).
+ */
+export async function getSesionVentas(): Promise<SesionCotizador | null> {
+  if (!ventasPropias()) return getSession()
+  const user = await getUsuarioCotizador()
+  if (!user) return null
+  const uid = odooConfigurado() ? await odooUidDeUsuario(user.uid, user.email) : null
+  return { uid: uid ?? 0, email: user.email, nombre: user.nombre, usuarioId: user.uid }
 }
